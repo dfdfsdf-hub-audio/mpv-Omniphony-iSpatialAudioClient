@@ -61,12 +61,18 @@ enum mp_speaker_id {
     MP_SPEAKER_ID_BFL,          // BOTTOM_FRONT_LEFT
     MP_SPEAKER_ID_BFR,          // BOTTOM_FRONT_RIGHT
 
-    // Speaker IDs >= 64 are not representable in WAVEFORMATEXTENSIBLE or libav*.
+    // IDs >= 64 are mpv extensions and are not representable in
+    // WAVEFORMATEXTENSIBLE channel masks or libav native channel masks.
 
     // "Silent" channels. These are sometimes used to insert padding for
     // unused channels. Unlike other speaker types, multiple of these can
     // occur in a single mp_chmap.
     MP_SPEAKER_ID_NA = 64,
+
+    // Windows Spatial Audio static channels without WAVEFORMATEXTENSIBLE /
+    // libav speaker identifiers.
+    MP_SPEAKER_ID_BBL = 65,      // BOTTOM_BACK_LEFT
+    MP_SPEAKER_ID_BBR,           // BOTTOM_BACK_RIGHT
 
     // Including the unassigned IDs in between. This is not a valid ID anymore,
     // but is still within uint8_t.
