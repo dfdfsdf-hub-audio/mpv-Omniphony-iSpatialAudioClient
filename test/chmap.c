@@ -57,8 +57,13 @@ static bool layout_matches(const AVChannelLayout *av_layout,
     }
     case AV_CHANNEL_ORDER_NATIVE:
         return av_layout->u.mask == mp_chmap_to_lavc(mp_layout);
+    case AV_CHANNEL_ORDER_CUSTOM:
+    {
+        struct mp_chmap converted = {0};
+        return mp_chmap_from_av_layout(&converted, av_layout) &&
+               mp_chmap_equals(&converted, mp_layout);
+    }
     default:
-        // TODO: handle custom layouts
         return false;
     }
 
@@ -156,6 +161,7 @@ int main(void)
     struct mp_chmap_sel s = {0};
 
     test_sel("5.1", "7.1", LAYOUTS("7.1"));
+    test_sel("8.1.4.4", "8.1.4.4", LAYOUTS("8.1.4.4"));
     test_sel("7.1", "5.1", LAYOUTS("5.1"));
     test_sel("7.1(wide-side)", "7.1", LAYOUTS("7.1"));
     test_sel("7.1(wide-side)", "5.1(side)", LAYOUTS("7.1", "5.1(side)"));
@@ -168,6 +174,16 @@ int main(void)
     test_sel("5.1(side)", "7.1(rear)", LAYOUTS("stereo", "7.1(rear)"));
     test_sel("7.1", "fl-fr-lfe-fc-bl-br-flc-frc",
              LAYOUTS("fl-fr-lfe-fc-bl-br-flc-frc", "3.0(back)"));
+
+    assert_true(mp_chmap_from_str(&a, bstr0("8.1.4.4")));
+    assert_int_equal(a.num, 17);
+    AVChannelLayout spatial_layout = {0};
+    mp_chmap_to_av_layout(&spatial_layout, &a);
+    assert_int_equal(spatial_layout.order, AV_CHANNEL_ORDER_CUSTOM);
+    assert_true(av_channel_layout_check(&spatial_layout));
+    assert_true(mp_chmap_from_av_layout(&b, &spatial_layout));
+    assert_true(mp_chmap_equals(&a, &b));
+    av_channel_layout_uninit(&spatial_layout);
 
     mp_chmap_set_unknown(&a, 2);
 

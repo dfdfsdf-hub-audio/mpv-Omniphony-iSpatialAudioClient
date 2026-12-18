@@ -320,6 +320,33 @@ if ($LASTEXITCODE -ne 0) {
     throw "Meson configuration failed!"
 }
 
+# FFmpeg 8.0's Vulkan backend still references the portability-subset
+# extension-name macro. Vulkan-Headers 1.4.370 removed that macro after the
+# extension was marked permanently disabled in the registry. Keep the
+# extension string literal so FFmpeg can still detect implementations that
+# expose the extension (matching the upstream FFmpeg fix from 2026-12-06).
+$FFmpegVulkanSourcePath = Join-Path $subprojects "ffmpeg/libavutil/hwcontext_vulkan.c"
+
+if (!(Test-Path $FFmpegVulkanSourcePath)) {
+    throw "FFmpeg Vulkan source not found: $FFmpegVulkanSourcePath"
+}
+
+$FFmpegVulkanSource = Get-Content $FFmpegVulkanSourcePath -Raw
+$OldPortabilityMacro = "VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME"
+$NewPortabilityName = '"VK_KHR_portability_subset"'
+
+if ($FFmpegVulkanSource.Contains($OldPortabilityMacro)) {
+    $FFmpegVulkanSource = $FFmpegVulkanSource.Replace($OldPortabilityMacro, $NewPortabilityName)
+    Set-Content -Path $FFmpegVulkanSourcePath -Value $FFmpegVulkanSource -NoNewline
+    Write-Host "[OK] Applied FFmpeg Vulkan-Headers 1.4.370 compatibility fix." -ForegroundColor Green
+}
+elseif ($FFmpegVulkanSource.Contains($NewPortabilityName)) {
+    Write-Host "[OK] FFmpeg Vulkan portability compatibility fix already present." -ForegroundColor Green
+}
+else {
+    throw "Could not locate the FFmpeg VK_KHR_portability_subset extension name."
+}
+
 Write-Host "[OK] Meson configuration completed." -ForegroundColor Green
 
 # ============================================================

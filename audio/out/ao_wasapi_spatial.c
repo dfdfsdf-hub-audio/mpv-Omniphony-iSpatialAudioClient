@@ -235,6 +235,8 @@ static AudioObjectType speaker_to_object(int speaker)
     case MP_SPEAKER_ID_TBR: return AudioObjectType_TopBackRight;
     case MP_SPEAKER_ID_BFL: return AudioObjectType_BottomFrontLeft;
     case MP_SPEAKER_ID_BFR: return AudioObjectType_BottomFrontRight;
+    case MP_SPEAKER_ID_BBL: return AudioObjectType_BottomBackLeft;
+    case MP_SPEAKER_ID_BBR: return AudioObjectType_BottomBackRight;
     default:                return AudioObjectType_None;
     }
 }
@@ -564,6 +566,9 @@ static bool activate_spatial(struct ao *ao)
             (double)p->max_frames * 1000.0 / ao->samplerate,
             ao->samplerate);
 
+    /* ad_orender currently supplies a VBAP-rendered speaker bed. Its FFI
+     * does not expose per-object PCM buffers and per-frame object poses to mpv,
+     * so this backend cannot yet feed true dynamic objects. */
     SpatialAudioObjectRenderStreamActivationParams params = {
         .ObjectFormat = p->object_format,
         .StaticObjectTypeMask = p->static_mask,
