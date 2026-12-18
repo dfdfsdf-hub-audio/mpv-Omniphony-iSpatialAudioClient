@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/wasapi-spatial-audio-orender
+      - feature/wasapi-spatial-8-1-4-4-static-bed
     paths:
       - 'audio/out/**'
       - 'meson.build'
