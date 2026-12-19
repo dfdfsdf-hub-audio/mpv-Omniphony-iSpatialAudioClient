@@ -23,10 +23,8 @@ jobs:
     runs-on: windows-latest
 
     env:
-      CC: 'ccache clang'
-      CXX: 'ccache clang++'
-      CC_LD: lld-link
-      CXX_LD: lld-link
+      CC: 'ccache clang-cl'
+      CXX: 'ccache clang-cl'
       WINDRES: llvm-rc
       RUST_LD: lld-link
       CCACHE_BASEDIR: ${{ github.workspace }}
