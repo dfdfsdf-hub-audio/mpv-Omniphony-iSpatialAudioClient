@@ -7,6 +7,7 @@ on:
       - feature/wasapi-spatial-audio-orender
       - fix/swresample-na-plane-index
       - fix/windows-clangcl-cmake-linker
+      - fix/windows-msvc-native-toolchain
     paths:
       - 'audio/out/**'
       - 'filters/**'
@@ -23,15 +24,6 @@ jobs:
     name: Windows x64 - WASAPI Spatial Audio
     runs-on: windows-latest
 
-    env:
-      CC: 'ccache clang-cl'
-      CXX: 'ccache clang-cl'
-      WINDRES: llvm-rc
-      RUST_LD: lld-link
-      CCACHE_BASEDIR: ${{ github.workspace }}
-      CCACHE_DIR: '${{ github.workspace }}\.ccache'
-      CCACHE_MAXSIZE: 500M
-
     steps:
       - name: Disable autocrlf
         shell: pwsh
@@ -46,7 +38,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install meson==1.9.2
-          choco install ccache nasm -y
+          choco install nasm -y
           ./ci/install-cmake.ps1 -arch x64
 
       - name: Update Meson WrapDB
@@ -115,6 +107,16 @@ jobs:
             -SkipAutomaticLocation `
             -DevCmdArguments "-arch=x64 -host_arch=x64"
 
+          Write-Host "Selected native MSVC toolchain:"
+          Get-Command cl.exe | Format-List Source
+          Get-Command link.exe | Format-List Source
+          if (!(Get-Command cl.exe -ErrorAction SilentlyContinue)) {
+            throw "MSVC cl.exe was not found after entering the Visual Studio environment."
+          }
+          if (!(Get-Command link.exe -ErrorAction SilentlyContinue)) {
+            throw "MSVC link.exe was not found after entering the Visual Studio environment."
+          }
+
           ./ci/build-win32-spatial.ps1
 
       - name: Print Meson build log
@@ -166,9 +168,3 @@ jobs:
             build-spatial/vulkan-*.dll
             build-spatial/libmpv.a
 
-      - name: Save cache
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: windows-x64-spatial-${{ github.run_id }}
