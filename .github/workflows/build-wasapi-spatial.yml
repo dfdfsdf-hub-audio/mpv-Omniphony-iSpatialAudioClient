@@ -24,15 +24,6 @@ jobs:
     name: Windows x64 - WASAPI Spatial Audio
     runs-on: windows-latest
 
-    env:
-      CC: 'ccache clang-cl'
-      CXX: 'ccache clang-cl'
-      WINDRES: llvm-rc
-      RUST_LD: lld-link
-      CCACHE_BASEDIR: ${{ github.workspace }}
-      CCACHE_DIR: '${{ github.workspace }}\.ccache'
-      CCACHE_MAXSIZE: 500M
-
     steps:
       - name: Disable autocrlf
         shell: pwsh
