@@ -6,6 +6,7 @@ on:
     branches:
       - feature/wasapi-spatial-audio-orender
       - fix/swresample-na-plane-index
+      - fix/windows-clangcl-cmake-linker
     paths:
       - 'audio/out/**'
       - 'filters/**'
