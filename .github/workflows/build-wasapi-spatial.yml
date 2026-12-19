@@ -107,15 +107,28 @@ jobs:
             -SkipAutomaticLocation `
             -DevCmdArguments "-arch=x64 -host_arch=x64"
 
-          Write-Host "Selected native MSVC toolchain:"
-          Get-Command cl.exe | Format-List Source
-          Get-Command link.exe | Format-List Source
-          if (!(Get-Command cl.exe -ErrorAction SilentlyContinue)) {
-            throw "MSVC cl.exe was not found after entering the Visual Studio environment."
+          # Use Clang's MSVC-compatible frontend for source compatibility,
+          # but force the native Microsoft linker for Windows linker options.
+          # Meson explicitly supports CC=clang-cl with CC_LD=link.
+          if (!(Get-Command clang-cl.exe -ErrorAction SilentlyContinue)) {
+            throw "clang-cl.exe was not found after entering the Visual Studio environment."
           }
           if (!(Get-Command link.exe -ErrorAction SilentlyContinue)) {
             throw "MSVC link.exe was not found after entering the Visual Studio environment."
           }
+
+          $env:CC = "clang-cl"
+          $env:CXX = "clang-cl"
+          $env:CC_LD = "link"
+          $env:CXX_LD = "link"
+
+          Write-Host "Selected compiler and linker:"
+          Get-Command clang-cl.exe | Format-List Source
+          Get-Command link.exe | Format-List Source
+          Write-Host "CC=$env:CC"
+          Write-Host "CXX=$env:CXX"
+          Write-Host "CC_LD=$env:CC_LD"
+          Write-Host "CXX_LD=$env:CXX_LD"
 
           ./ci/build-win32-spatial.ps1
 
