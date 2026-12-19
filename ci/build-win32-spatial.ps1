@@ -268,6 +268,80 @@ clone-recursive = true
 }
 
 # ============================================================
+# 6.1 libplacebo MSVC C11 atomics compatibility
+# ============================================================
+
+# Fetch libplacebo before Meson setup so its atomic feature test can be
+# patched deterministically. The upstream probe uses "_Atomic uint32_t",
+# which is not accepted by MSVC's stdatomic.h compatibility macros.
+meson subprojects download libplacebo
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to download libplacebo."
+}
+
+$libplaceboMeson = "$subprojects/libplacebo/src/meson.build"
+
+if (!(Test-Path $libplaceboMeson)) {
+    throw "libplacebo src/meson.build not found: $libplaceboMeson"
+}
+
+$libplaceboContent = Get-Content $libplaceboMeson -Raw
+
+$oldAtomicBlock = @'
+# Work around missing atomics on some (obscure) platforms
+atomic_test = '''
+#include <stdatomic.h>
+#include <stdint.h>
+int main(void) {
+  _Atomic uint32_t x32;
+  atomic_init(&x32, 0);
+}'''
+
+if not cc.links(atomic_test)
+  build_deps += cc.find_library('atomic')
+endif
+'@
+
+$newAtomicBlock = @'
+# Work around missing atomics on some (obscure) platforms.
+# MSVC exposes C11 atomics through its stdatomic.h compatibility layer.
+# Use the standard _Atomic(type) spelling, and enable that implementation.
+atomic_test = '''
+#include <stdatomic.h>
+#include <stdint.h>
+int main(void) {
+  _Atomic(uint32_t) x32;
+  atomic_init(&x32, 0);
+}'''
+
+atomic_args = []
+if cc.get_id() == 'msvc'
+  atomic_args += ['/experimental:c11atomics']
+  add_project_arguments(atomic_args, language: 'c')
+endif
+
+if not cc.links(atomic_test, args: atomic_args)
+  if cc.get_id() == 'msvc'
+    error('MSVC C11 atomics are unavailable. Update the Visual Studio C++ toolchain.')
+  endif
+  build_deps += cc.find_library('atomic')
+endif
+'@
+
+if ($libplaceboContent.Contains($newAtomicBlock)) {
+    Write-Host "libplacebo MSVC C11 atomics patch already applied."
+}
+elseif ($libplaceboContent.Contains($oldAtomicBlock)) {
+    $libplaceboContent = $libplaceboContent.Replace($oldAtomicBlock, $newAtomicBlock)
+    Set-Content -Path $libplaceboMeson -Value $libplaceboContent -NoNewline
+    Write-Host "Applied libplacebo MSVC C11 atomics compatibility patch."
+}
+else {
+    throw "Unable to locate the expected libplacebo atomic test. Upstream source may have changed."
+}
+
+# ============================================================
 # 7. Meson configuration
 # ============================================================
 
