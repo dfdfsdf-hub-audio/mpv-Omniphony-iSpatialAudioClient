@@ -5,8 +5,11 @@ on:
   push:
     branches:
       - feature/wasapi-spatial-audio-orender
+      - fix/swresample-na-plane-index
     paths:
       - 'audio/out/**'
+      - 'filters/**'
+      - 'audio/chmap*'
       - 'meson.build'
       - 'ci/build-win32-spatial.ps1'
       - '.github/workflows/build-wasapi-spatial.yml'

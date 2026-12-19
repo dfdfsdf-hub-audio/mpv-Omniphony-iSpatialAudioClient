@@ -340,9 +340,17 @@ static bool reorder_planes(struct mp_aframe *mpa, int *reorder,
     for (int n = 0; n < num_planes; n++)
         old_planes[n] = planes[n];
 
+    // libswresample only produces planes for channels represented by
+    // its output layout. Channels omitted from that layout are appended as
+    // silent planes in the pool. Count the actual mapped planes, not the
+    // non-NA speakers in newmap: a speaker can be named in mp_chmap while
+    // still being unavailable in libav's channel layout.
     int next_na = 0;
     for (int n = 0; n < num_planes; n++)
-        next_na += newmap->speaker[n] != MP_SPEAKER_ID_NA;
+        next_na += reorder[n] >= 0;
+
+    if (next_na > num_planes)
+        return false;
 
     for (int n = 0; n < num_planes; n++) {
         int src = reorder[n];
