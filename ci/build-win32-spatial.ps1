@@ -63,7 +63,7 @@ run_command(python, '../shaderc_cmake/utils/git-sync-deps', check: true)
 cmake = import('cmake')
 opts = cmake.subproject_options()
 opts.add_cmake_defines({
-    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreaded',
+    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreadedDLL',
     'CMAKE_POLICY_DEFAULT_CMP0091': 'NEW',
     'SHADERC_SKIP_INSTALL': 'ON',
     'SHADERC_SKIP_TESTS': 'ON',
@@ -94,7 +94,7 @@ project('spirv-cross', 'cpp', version: '0.59.0')
 cmake = import('cmake')
 opts = cmake.subproject_options()
 opts.add_cmake_defines({
-    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreaded',
+    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreadedDLL',
     'CMAKE_POLICY_DEFAULT_CMP0091': 'NEW',
     'SPIRV_CROSS_EXCEPTIONS_TO_ASSERTIONS': 'ON',
     'SPIRV_CROSS_CLI': 'OFF',
@@ -127,6 +127,8 @@ project('vulkan', 'cpp', version: '1.3.285')
 cmake = import('cmake')
 opts = cmake.subproject_options()
 opts.add_cmake_defines({
+    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreadedDLL',
+    'CMAKE_POLICY_DEFAULT_CMP0091': 'NEW',
     'UPDATE_DEPS': 'ON',
     'USE_GAS': 'ON',
 })
@@ -149,7 +151,8 @@ project('libjxl', 'cpp', version: '0.12.0')
 cmake = import('cmake')
 opts = cmake.subproject_options()
 opts.add_cmake_defines({
-    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreaded',
+    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreadedDLL',
+    'CMAKE_POLICY_DEFAULT_CMP0091': 'NEW',
     'BUILD_SHARED_LIBS': 'OFF',
     'BUILD_TESTING': 'OFF',
 })
@@ -181,7 +184,8 @@ project('aom', 'cpp', version: '3.13.1')
 cmake = import('cmake')
 opts = cmake.subproject_options()
 opts.add_cmake_defines({
-    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreaded',
+    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreadedDLL',
+    'CMAKE_POLICY_DEFAULT_CMP0091': 'NEW',
     'BUILD_SHARED_LIBS': 'OFF',
     'BUILD_TESTING': 'OFF',
 })
