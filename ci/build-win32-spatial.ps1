@@ -316,6 +316,86 @@ if ($LASTEXITCODE -ne 0) {
     throw "Failed to download libplacebo."
 }
 
+# ============================================================
+# 6.1 libplacebo MSVC compiler-flag compatibility
+# ============================================================
+
+# libplacebo currently adds GCC/Clang-only warning and optimization flags
+# unconditionally. MSVC cl.exe interprets these as invalid options (for
+# example, /Wundef triggers D8021). Keep the shared preprocessor defines,
+# but add GCC/Clang warning flags only for non-MSVC compiler syntax.
+$libplaceboRootMeson = "$subprojects/libplacebo/meson.build"
+
+if (!(Test-Path $libplaceboRootMeson)) {
+    throw "libplacebo meson.build not found: $libplaceboRootMeson"
+}
+
+$libplaceboRootContent = Get-Content $libplaceboRootMeson -Raw
+
+$oldCompilerFlags = @'
+### Global build options
+build_opts = [
+  # Warnings
+  '-Wundef', '-Wshadow', '-Wparentheses', '-Wpointer-arith',
+  '-fno-math-errno', '-fno-signed-zeros', '-fno-trapping-math',
+]
+
+link_args = []
+
+cc = meson.get_compiler('c')
+cxx = meson.get_compiler('cpp')
+
+c_opts = [
+  '-D_ISOC99_SOURCE', '-D_ISOC11_SOURCE', '-D_GNU_SOURCE', '-U__STRICT_ANSI__',
+  '-Wmissing-prototypes',
+
+  # Warnings to ignore
+  '-Wno-sign-compare', '-Wno-unused-parameter',
+  '-Wno-missing-field-initializers', '-Wno-type-limits',
+
+  # Warnings to treat as errors
+  '-Werror=implicit-function-declaration',
+]
+'@
+
+$newCompilerFlags = @'
+### Global build options
+cc = meson.get_compiler('c')
+cxx = meson.get_compiler('cpp')
+
+build_opts = []
+c_opts = [
+  '-D_ISOC99_SOURCE', '-D_ISOC11_SOURCE', '-D_GNU_SOURCE', '-U__STRICT_ANSI__',
+]
+
+if cc.get_argument_syntax() != 'msvc'
+  build_opts += [
+    '-Wundef', '-Wshadow', '-Wparentheses', '-Wpointer-arith',
+    '-fno-math-errno', '-fno-signed-zeros', '-fno-trapping-math',
+  ]
+  c_opts += [
+    '-Wmissing-prototypes',
+    '-Wno-sign-compare', '-Wno-unused-parameter',
+    '-Wno-missing-field-initializers', '-Wno-type-limits',
+    '-Werror=implicit-function-declaration',
+  ]
+endif
+
+link_args = []
+'@
+
+if ($libplaceboRootContent.Contains($newCompilerFlags)) {
+    Write-Host "libplacebo MSVC compiler-flag compatibility patch already applied."
+}
+elseif ($libplaceboRootContent.Contains($oldCompilerFlags)) {
+    $libplaceboRootContent = $libplaceboRootContent.Replace($oldCompilerFlags, $newCompilerFlags)
+    Set-Content -Path $libplaceboRootMeson -Value $libplaceboRootContent -NoNewline
+    Write-Host "Patched libplacebo GCC/Clang-only flags for MSVC."
+}
+else {
+    throw "Unable to locate libplacebo global compiler flags. Upstream source may have changed."
+}
+
 $libplaceboMeson = "$subprojects/libplacebo/src/meson.build"
 
 if (!(Test-Path $libplaceboMeson)) {
