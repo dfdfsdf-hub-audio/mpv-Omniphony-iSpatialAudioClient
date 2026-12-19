@@ -140,6 +140,50 @@ jobs:
             Get-Content './build-spatial/meson-logs/meson-log.txt'
           }
 
+      - name: Capture Windows build diagnostics
+        if: always()
+        shell: pwsh
+        run: |
+          $diag = Join-Path $pwd 'ci-diagnostics'
+          New-Item -ItemType Directory -Force -Path $diag | Out-Null
+
+          @(
+            "CC=$env:CC"
+            "CXX=$env:CXX"
+            "CC_LD=$env:CC_LD"
+            "CXX_LD=$env:CXX_LD"
+            "CFLAGS=$env:CFLAGS"
+            "CXXFLAGS=$env:CXXFLAGS"
+            "LDFLAGS=$env:LDFLAGS"
+            "CL=$env:CL"
+            "_CL_=$env:_CL_"
+            "LINK=$env:LINK"
+            "VSCMD_ARG_TGT_ARCH=$env:VSCMD_ARG_TGT_ARCH"
+          ) | Set-Content (Join-Path $diag 'environment.txt')
+
+          if (Test-Path './build-spatial/meson-private/coredata.dat') {
+            meson introspect --compilers build-spatial 2>&1 | Set-Content (Join-Path $diag 'meson-compilers.json')
+            meson introspect --buildoptions build-spatial 2>&1 | Set-Content (Join-Path $diag 'meson-buildoptions.json')
+            ninja -C build-spatial -t commands mpv.exe 2>&1 | Set-Content (Join-Path $diag 'mpv-ninja-commands.txt')
+            Copy-Item './build-spatial/build.ninja' $diag -ErrorAction SilentlyContinue
+            Copy-Item './build-spatial/meson-logs/meson-log.txt' $diag -ErrorAction SilentlyContinue
+            Get-ChildItem './build-spatial' -Recurse -File -Filter '*.rsp' -ErrorAction SilentlyContinue |
+              ForEach-Object { Copy-Item $_.FullName $diag -Force }
+            Get-ChildItem './build-spatial' -Recurse -File -Filter 'CMakeCache.txt' -ErrorAction SilentlyContinue |
+              ForEach-Object {
+                $safeName = ($_.Directory.Name + '-' + $_.Directory.Parent.Name + '-CMakeCache.txt')
+                Copy-Item $_.FullName (Join-Path $diag $safeName) -Force
+              }
+          }
+
+      - name: Upload Windows build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: mpv-wasapi-spatial-diagnostics
+          if-no-files-found: warn
+          path: ci-diagnostics/**
+
       - name: Run Meson tests
         id: tests
         shell: pwsh
