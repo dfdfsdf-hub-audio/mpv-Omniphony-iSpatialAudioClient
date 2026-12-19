@@ -342,6 +342,40 @@ else {
 }
 
 # ============================================================
+# 6.2 Vulkan Loader CMake/MSVC linker argument compatibility
+# ============================================================
+
+# Meson's CMake subproject backend currently forwards CMake's LINKER:
+# wrapper literally to link.exe in this build. MSVC link.exe does not
+# understand that wrapper; pass the native linker switches instead.
+meson subprojects download vulkan-loader
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to download Vulkan-Loader."
+}
+
+$vulkanCMake = "$subprojects/vulkan-loader/CMakeLists.txt"
+
+if (!(Test-Path $vulkanCMake)) {
+    throw "Vulkan-Loader CMakeLists.txt not found: $vulkanCMake"
+}
+
+$vulkanContent = Get-Content $vulkanCMake -Raw
+$vulkanPatched = $vulkanContent.Replace('"LINKER:/guard:cf"', '"/guard:cf"')
+$vulkanPatched = $vulkanPatched.Replace('"LINKER:/guard:ehcont"', '"/guard:ehcont"')
+
+if ($vulkanPatched -eq $vulkanContent) {
+    if ($vulkanContent.Contains('"LINKER:/guard:cf"') -or $vulkanContent.Contains('"LINKER:/guard:ehcont"')) {
+        throw "Failed to patch Vulkan-Loader MSVC linker options."
+    }
+    Write-Host "Vulkan-Loader linker options already use native MSVC syntax."
+}
+else {
+    Set-Content -Path $vulkanCMake -Value $vulkanPatched -NoNewline
+    Write-Host "Patched Vulkan-Loader LINKER: options for MSVC."
+}
+
+# ============================================================
 # 7. Meson configuration
 # ============================================================
 
