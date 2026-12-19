@@ -268,6 +268,42 @@ clone-recursive = true
 }
 
 # ============================================================
+# 6.0 FFmpeg Vulkan-Headers 1.4.370+ compatibility
+# ============================================================
+
+# Vulkan-Headers 1.4.370 removed the registry-generated macro for
+# VK_KHR_portability_subset because the extension was marked permanently
+# disabled. FFmpeg 8.0 still references that macro. Keep the extension name
+# as a literal string, matching the upstream FFmpeg compatibility fix.
+meson subprojects download ffmpeg
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to download FFmpeg."
+}
+
+$ffmpegVulkanSource = "$subprojects/ffmpeg/libavutil/hwcontext_vulkan.c"
+
+if (!(Test-Path $ffmpegVulkanSource)) {
+    throw "FFmpeg Vulkan hardware context source not found: $ffmpegVulkanSource"
+}
+
+$ffmpegVulkanContent = Get-Content $ffmpegVulkanSource -Raw
+$oldPortabilityName = "VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME"
+$newPortabilityName = '"VK_KHR_portability_subset"'
+
+if ($ffmpegVulkanContent.Contains($oldPortabilityName)) {
+    $ffmpegVulkanContent = $ffmpegVulkanContent.Replace($oldPortabilityName, $newPortabilityName)
+    Set-Content -Path $ffmpegVulkanSource -Value $ffmpegVulkanContent -NoNewline
+    Write-Host "Patched FFmpeg Vulkan portability-subset extension name."
+}
+elseif ($ffmpegVulkanContent.Contains($newPortabilityName)) {
+    Write-Host "FFmpeg Vulkan portability-subset compatibility patch already applied."
+}
+else {
+    throw "Unable to locate FFmpeg VK_KHR_portability_subset reference. Upstream source may have changed."
+}
+
+# ============================================================
 # 6.1 libplacebo MSVC C11 atomics compatibility
 # ============================================================
 
