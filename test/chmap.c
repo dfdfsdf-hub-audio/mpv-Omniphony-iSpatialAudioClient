@@ -57,8 +57,13 @@ static bool layout_matches(const AVChannelLayout *av_layout,
     }
     case AV_CHANNEL_ORDER_NATIVE:
         return av_layout->u.mask == mp_chmap_to_lavc(mp_layout);
+    case AV_CHANNEL_ORDER_CUSTOM:
+    {
+        struct mp_chmap converted = {0};
+        return mp_chmap_from_av_layout(&converted, av_layout) &&
+               mp_chmap_equals(&converted, mp_layout);
+    }
     default:
-        // TODO: handle custom layouts
         return false;
     }
 
@@ -233,6 +238,18 @@ int main(void)
     };
     for (int n = 0; n < 16; n++)
         assert_int_equal(layout_916.speaker[n], expected_916[n]);
+
+    AVChannelLayout av_layout_916 = {0};
+    struct mp_chmap roundtrip_916 = {0};
+    mp_chmap_to_av_layout(&av_layout_916, &layout_916);
+    assert_true(av_channel_layout_check(&av_layout_916));
+    assert_int_equal(av_layout_916.order, AV_CHANNEL_ORDER_CUSTOM);
+    assert_int_equal(av_layout_916.nb_channels, 16);
+    for (int n = 0; n < 16; n++)
+        assert_int_equal(av_layout_916.u.map[n].id, expected_916[n]);
+    assert_true(mp_chmap_from_av_layout(&roundtrip_916, &av_layout_916));
+    assert_true(mp_chmap_equals(&roundtrip_916, &layout_916));
+    av_channel_layout_uninit(&av_layout_916);
 
     test_av_channel_layout_to_mp_chmap();
     test_mp_chmap_to_av_channel_layout();
