@@ -12,6 +12,7 @@ on:
       - 'audio/out/**'
       - 'filters/**'
       - 'audio/chmap*'
+      - 'test/**'
       - 'meson.build'
       - 'ci/build-win32-spatial.ps1'
       - '.github/workflows/build-wasapi-spatial.yml'
