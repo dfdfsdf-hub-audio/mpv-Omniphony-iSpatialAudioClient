@@ -15,6 +15,9 @@
  * License along with mpv.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <string.h>
+
+#include <libavutil/avstring.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/mem.h>
 
@@ -27,8 +30,10 @@
  * Keep the mapping explicit so that unsupported mpv-only speakers are never
  * silently assigned an unrelated FFmpeg channel.
  */
-static bool mp_speaker_to_av_channel(uint8_t speaker, enum AVChannel *channel)
+static bool mp_speaker_to_av_channel(uint8_t speaker, enum AVChannel *channel,
+                                     const char **custom_name)
 {
+    *custom_name = NULL;
     switch (speaker) {
     case MP_SPEAKER_ID_FL:   *channel = AV_CHAN_FRONT_LEFT; break;
     case MP_SPEAKER_ID_FR:   *channel = AV_CHAN_FRONT_RIGHT; break;
@@ -60,16 +65,40 @@ static bool mp_speaker_to_av_channel(uint8_t speaker, enum AVChannel *channel)
     case MP_SPEAKER_ID_BFC:  *channel = AV_CHAN_BOTTOM_FRONT_CENTER; break;
     case MP_SPEAKER_ID_BFL:  *channel = AV_CHAN_BOTTOM_FRONT_LEFT; break;
     case MP_SPEAKER_ID_BFR:  *channel = AV_CHAN_BOTTOM_FRONT_RIGHT; break;
+    case MP_SPEAKER_ID_BBL:
+        *channel = AV_CHAN_UNKNOWN;
+        *custom_name = "BBL";
+        break;
+    case MP_SPEAKER_ID_BBR:
+        *channel = AV_CHAN_UNKNOWN;
+        *custom_name = "BBR";
+        break;
     default:
-        // Includes MPV-only BBL/BBR and MP_SPEAKER_ID_NA.
+        // Includes MP_SPEAKER_ID_NA.
         return false;
     }
     return true;
 }
 
-static bool mp_av_channel_to_speaker(enum AVChannel channel, uint8_t *speaker)
+static bool mp_av_channel_to_speaker(const AVChannelCustom *channel,
+                                     uint8_t *speaker)
 {
-    switch (channel) {
+    // FFmpeg 6.1 has no dedicated AVChannel IDs for Windows' bottom-back
+    // speakers. Preserve those positions in AVChannelCustom.name while using
+    // AV_CHAN_UNKNOWN as the channel ID.
+    if (channel->id == AV_CHAN_UNKNOWN) {
+        if (strcmp(channel->name, "BBL") == 0) {
+            *speaker = MP_SPEAKER_ID_BBL;
+            return true;
+        }
+        if (strcmp(channel->name, "BBR") == 0) {
+            *speaker = MP_SPEAKER_ID_BBR;
+            return true;
+        }
+        return false;
+    }
+
+    switch (channel->id) {
     case AV_CHAN_FRONT_LEFT:            *speaker = MP_SPEAKER_ID_FL; break;
     case AV_CHAN_FRONT_RIGHT:           *speaker = MP_SPEAKER_ID_FR; break;
     case AV_CHAN_FRONT_CENTER:          *speaker = MP_SPEAKER_ID_FC; break;
@@ -125,7 +154,7 @@ bool mp_chmap_from_av_layout(struct mp_chmap *dst, const AVChannelLayout *src)
             return false;
         dst->num = src->nb_channels;
         for (int n = 0; n < src->nb_channels; n++) {
-            if (!mp_av_channel_to_speaker(src->u.map[n].id,
+            if (!mp_av_channel_to_speaker(&src->u.map[n],
                                           &dst->speaker[n])) {
                 *dst = (struct mp_chmap) {0};
                 return false;
@@ -152,13 +181,17 @@ void mp_chmap_to_av_layout(AVChannelLayout *dst, const struct mp_chmap *src)
     // as BBL/BBR; their numeric values must not be mistaken for FFmpeg mask
     // bits merely because they are below 64.
     enum AVChannel channels[MP_NUM_CHANNELS];
+    const char *custom_names[MP_NUM_CHANNELS];
+    bool has_custom_names = false;
     for (int n = 0; n < src->num; n++) {
-        if (!mp_speaker_to_av_channel(src->speaker[n], &channels[n]))
+        if (!mp_speaker_to_av_channel(src->speaker[n], &channels[n],
+                                      &custom_names[n]))
             return;
+        has_custom_names |= custom_names[n] != NULL;
     }
 
     uint64_t mask = mp_chmap_to_lavc(src);
-    if (mask) {
+    if (mask && !has_custom_names) {
         av_channel_layout_from_mask(dst, mask);
         return;
     }
@@ -171,8 +204,11 @@ void mp_chmap_to_av_layout(AVChannelLayout *dst, const struct mp_chmap *src)
     if (!map)
         return;
 
-    for (int n = 0; n < src->num; n++)
+    for (int n = 0; n < src->num; n++) {
         map[n].id = channels[n];
+        if (custom_names[n])
+            av_strlcpy(map[n].name, custom_names[n], sizeof(map[n].name));
+    }
 
     *dst = (AVChannelLayout){
         .order = AV_CHANNEL_ORDER_CUSTOM,
