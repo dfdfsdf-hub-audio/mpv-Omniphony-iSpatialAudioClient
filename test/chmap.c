@@ -205,6 +205,21 @@ int main(void)
     assert_int_equal(mp_chmap_diffn(&a, &b), 0);
     assert_int_equal(mp_chmap_diffn(&b, &a), 3);
 
+    struct mp_chmap layout_7144 = {0};
+    AVChannelLayout av_layout_7144 = {0};
+    assert_true(mp_chmap_from_str(&layout_7144, bstr0("7.1.4.4")));
+    assert_int_equal(layout_7144.num, 16);
+    assert_int_equal(layout_7144.speaker[12], MP_SPEAKER_ID_BFL);
+    assert_int_equal(layout_7144.speaker[13], MP_SPEAKER_ID_BFR);
+    assert_int_equal(layout_7144.speaker[14], MP_SPEAKER_ID_BBL);
+    assert_int_equal(layout_7144.speaker[15], MP_SPEAKER_ID_BBR);
+    mp_chmap_to_av_layout(&av_layout_7144, &layout_7144);
+    assert_true(av_channel_layout_check(&av_layout_7144));
+    assert_int_equal(av_layout_7144.nb_channels, 16);
+    assert_int_equal(av_layout_7144.order, AV_CHANNEL_ORDER_NATIVE);
+    assert_true(av_layout_7144.u.mask == mp_chmap_to_lavc(&layout_7144));
+    av_channel_layout_uninit(&av_layout_7144);
+
     test_av_channel_layout_to_mp_chmap();
     test_mp_chmap_to_av_channel_layout();
 
