@@ -482,6 +482,29 @@ static bool select_channel_layout(struct ao *ao)
             mp_chmap_sel_add_speaker(&sel, speaker);
     }
 
+    // If the endpoint cannot represent all four dynamic channels required by
+    // 9.1.6, preserve the static speakers from the requested layout instead
+    // of allowing the generic fallback to collapse the output to stereo.
+    if (p->max_dynamic_objects < 4) {
+        struct mp_chmap fallback = {0};
+
+        for (int n = 0; n < ao->channels.num; n++) {
+            int speaker = ao->channels.speaker[n];
+            float x, y, z;
+
+            if (speaker_dynamic_position(speaker, &x, &y, &z))
+                continue;
+
+            AudioObjectType type = speaker_to_object(speaker);
+            if (mask_has(p->native_mask, type) &&
+                fallback.num < MP_NUM_CHANNELS)
+                fallback.speaker[fallback.num++] = speaker;
+        }
+
+        if (fallback.num)
+            mp_chmap_sel_add_map(&sel, &fallback);
+    }
+
     if (!ao_chmap_sel_adjust(ao, &sel, &ao->channels)) {
         MP_ERR(ao,
                "The spatial renderer can't represent the requested "
