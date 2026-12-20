@@ -258,7 +258,10 @@ jobs:
       - name: Remove stray upstream python binary symlinks under /usr/local
         run: |
           find /usr/local/bin -lname '*/Library/Frameworks/Python.framework/*' -delete -print
-          brew unlink python && brew link --overwrite python
+          if brew list --versions python >/dev/null 2>&1; then
+            brew unlink python || true
+            brew link --overwrite python
+          fi
 
       - name: Unlink pkg-config if the CI runner happens to have it already installed
         run: |
