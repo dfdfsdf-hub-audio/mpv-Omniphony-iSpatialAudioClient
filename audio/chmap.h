@@ -60,6 +60,8 @@ enum mp_speaker_id {
     MP_SPEAKER_ID_BFC,          // BOTTOM_FRONT_CENTER
     MP_SPEAKER_ID_BFL,          // BOTTOM_FRONT_LEFT
     MP_SPEAKER_ID_BFR,          // BOTTOM_FRONT_RIGHT
+    MP_SPEAKER_ID_BBL = 41,     // BOTTOM_BACK_LEFT (Windows Spatial Audio extension)
+    MP_SPEAKER_ID_BBR,          // BOTTOM_BACK_RIGHT (Windows Spatial Audio extension)
 
     // Speaker IDs >= 64 are not representable in WAVEFORMATEXTENSIBLE or libav*.
 
