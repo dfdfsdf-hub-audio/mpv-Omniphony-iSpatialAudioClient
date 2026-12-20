@@ -220,6 +220,20 @@ int main(void)
     assert_true(av_layout_7144.u.mask == mp_chmap_to_lavc(&layout_7144));
     av_channel_layout_uninit(&av_layout_7144);
 
+    struct mp_chmap layout_916 = {0};
+    assert_true(mp_chmap_from_str(&layout_916, bstr0("9.1.6")));
+    assert_int_equal(layout_916.num, 16);
+    const uint8_t expected_916[] = {
+        MP_SPEAKER_ID_FL, MP_SPEAKER_ID_FR, MP_SPEAKER_ID_FC,
+        MP_SPEAKER_ID_LFE, MP_SPEAKER_ID_WL, MP_SPEAKER_ID_WR,
+        MP_SPEAKER_ID_SL, MP_SPEAKER_ID_SR, MP_SPEAKER_ID_BL,
+        MP_SPEAKER_ID_BR, MP_SPEAKER_ID_TFL, MP_SPEAKER_ID_TFR,
+        MP_SPEAKER_ID_TSL, MP_SPEAKER_ID_TSR,
+        MP_SPEAKER_ID_TBL, MP_SPEAKER_ID_TBR,
+    };
+    for (int n = 0; n < 16; n++)
+        assert_int_equal(layout_916.speaker[n], expected_916[n]);
+
     test_av_channel_layout_to_mp_chmap();
     test_mp_chmap_to_av_channel_layout();
 
