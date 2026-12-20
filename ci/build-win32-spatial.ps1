@@ -69,7 +69,7 @@ opts.add_cmake_defines({
     'SHADERC_SKIP_TESTS': 'ON',
     'SHADERC_SKIP_EXAMPLES': 'ON',
     'SHADERC_SKIP_COPYRIGHT_CHECK': 'ON',
-    // shaderc defaults this to OFF and overrides CMAKE_MSVC_RUNTIME_LIBRARY with static CRT.
+    # shaderc defaults this to OFF and overrides CMAKE_MSVC_RUNTIME_LIBRARY with static CRT.
     'SHADERC_ENABLE_SHARED_CRT': 'ON'
 })
 shaderc_proj = cmake.subproject('shaderc_cmake', options: opts)
