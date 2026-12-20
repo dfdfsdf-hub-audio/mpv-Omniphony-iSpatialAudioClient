@@ -18,7 +18,7 @@ on:
       - 'README.md'
       - 'RELEASE_NOTES'
   pull_request:
-    branches: [master]
+    branches: [master, fix/windows-clangcl-cmake-linker]
     paths-ignore:
       - 'DOCS/**'
       - 'TOOLS/lua/**'
