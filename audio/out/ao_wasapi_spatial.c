@@ -83,6 +83,7 @@ struct priv {
     AudioObjectType native_mask;
     AudioObjectType static_mask;
     UINT32 max_dynamic_objects;
+    UINT32 num_dynamic_objects;
     UINT32 max_frames;
 
     struct spatial_object objects[MP_NUM_CHANNELS];
@@ -498,6 +499,7 @@ static bool select_channel_layout(struct ao *ao)
 
     p->static_mask = AudioObjectType_None;
     p->num_objects = ao->channels.num;
+    p->num_dynamic_objects = 0;
 
     for (int n = 0; n < p->num_objects; n++) {
         int speaker = ao->channels.speaker[n];
@@ -513,6 +515,7 @@ static bool select_channel_layout(struct ao *ao)
             }
             p->objects[n].type = AudioObjectType_Dynamic;
             p->objects[n].dynamic = true;
+            p->num_dynamic_objects++;
             p->objects[n].x = x;
             p->objects[n].y = y;
             p->objects[n].z = z;
@@ -612,8 +615,8 @@ static bool activate_spatial(struct ao *ao)
     SpatialAudioObjectRenderStreamActivationParams params = {
         .ObjectFormat = p->object_format,
         .StaticObjectTypeMask = p->static_mask,
-        .MinDynamicObjectCount = 4,
-        .MaxDynamicObjectCount = 4,
+        .MinDynamicObjectCount = p->num_dynamic_objects,
+        .MaxDynamicObjectCount = p->num_dynamic_objects,
         .Category = AudioCategory_Movie,
         .EventHandle = p->render_event,
         .NotifyObject = NULL,
