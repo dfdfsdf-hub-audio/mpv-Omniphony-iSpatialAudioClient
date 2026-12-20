@@ -13,7 +13,7 @@ if (-not (Test-Path "$subprojects/shaderc_cmake")) {
     $thirdPartyFile = "$subprojects/shaderc_cmake/third_party/CMakeLists.txt"
     if (-not (Test-Path $thirdPartyFile)) { throw "shaderc third_party/CMakeLists.txt was not found." }
     $shadercText = [System.IO.File]::ReadAllText((Resolve-Path $thirdPartyFile))
-    $oldInstallSetting = "    set(GLSLANG_ENABLE_INSTALL $<NOT:${SKIP_GLSLANG_INSTALL}>)"
+    $oldInstallSetting = '    set(GLSLANG_ENABLE_INSTALL $<NOT:${SKIP_GLSLANG_INSTALL}>)'
     $newInstallSetting = @'
     if (SKIP_GLSLANG_INSTALL)
       set(GLSLANG_ENABLE_INSTALL OFF)
