@@ -21,18 +21,90 @@
 #include "chmap.h"
 #include "chmap_avchannel.h"
 
+/*
+ * Do not cast mp_speaker_id to AVChannel: the numeric values currently
+ * overlap for many channels, but the enums are separate APIs and may diverge.
+ * Keep the mapping explicit so that unsupported mpv-only speakers are never
+ * silently assigned an unrelated FFmpeg channel.
+ */
 static bool mp_speaker_to_av_channel(uint8_t speaker, enum AVChannel *channel)
 {
-    char name[32];
-
-    if (speaker >= MP_SPEAKER_ID_NA)
+    switch (speaker) {
+    case MP_SPEAKER_ID_FL:   *channel = AV_CHAN_FRONT_LEFT; break;
+    case MP_SPEAKER_ID_FR:   *channel = AV_CHAN_FRONT_RIGHT; break;
+    case MP_SPEAKER_ID_FC:   *channel = AV_CHAN_FRONT_CENTER; break;
+    case MP_SPEAKER_ID_LFE:  *channel = AV_CHAN_LOW_FREQUENCY; break;
+    case MP_SPEAKER_ID_BL:   *channel = AV_CHAN_BACK_LEFT; break;
+    case MP_SPEAKER_ID_BR:   *channel = AV_CHAN_BACK_RIGHT; break;
+    case MP_SPEAKER_ID_FLC:  *channel = AV_CHAN_FRONT_LEFT_OF_CENTER; break;
+    case MP_SPEAKER_ID_FRC:  *channel = AV_CHAN_FRONT_RIGHT_OF_CENTER; break;
+    case MP_SPEAKER_ID_BC:   *channel = AV_CHAN_BACK_CENTER; break;
+    case MP_SPEAKER_ID_SL:   *channel = AV_CHAN_SIDE_LEFT; break;
+    case MP_SPEAKER_ID_SR:   *channel = AV_CHAN_SIDE_RIGHT; break;
+    case MP_SPEAKER_ID_TC:   *channel = AV_CHAN_TOP_CENTER; break;
+    case MP_SPEAKER_ID_TFL:  *channel = AV_CHAN_TOP_FRONT_LEFT; break;
+    case MP_SPEAKER_ID_TFC:  *channel = AV_CHAN_TOP_FRONT_CENTER; break;
+    case MP_SPEAKER_ID_TFR:  *channel = AV_CHAN_TOP_FRONT_RIGHT; break;
+    case MP_SPEAKER_ID_TBL:  *channel = AV_CHAN_TOP_BACK_LEFT; break;
+    case MP_SPEAKER_ID_TBC:  *channel = AV_CHAN_TOP_BACK_CENTER; break;
+    case MP_SPEAKER_ID_TBR:  *channel = AV_CHAN_TOP_BACK_RIGHT; break;
+    case MP_SPEAKER_ID_DL:   *channel = AV_CHAN_STEREO_LEFT; break;
+    case MP_SPEAKER_ID_DR:   *channel = AV_CHAN_STEREO_RIGHT; break;
+    case MP_SPEAKER_ID_WL:   *channel = AV_CHAN_WIDE_LEFT; break;
+    case MP_SPEAKER_ID_WR:   *channel = AV_CHAN_WIDE_RIGHT; break;
+    case MP_SPEAKER_ID_SDL:  *channel = AV_CHAN_SURROUND_DIRECT_LEFT; break;
+    case MP_SPEAKER_ID_SDR:  *channel = AV_CHAN_SURROUND_DIRECT_RIGHT; break;
+    case MP_SPEAKER_ID_LFE2: *channel = AV_CHAN_LOW_FREQUENCY_2; break;
+    case MP_SPEAKER_ID_TSL:  *channel = AV_CHAN_TOP_SIDE_LEFT; break;
+    case MP_SPEAKER_ID_TSR:  *channel = AV_CHAN_TOP_SIDE_RIGHT; break;
+    case MP_SPEAKER_ID_BFC:  *channel = AV_CHAN_BOTTOM_FRONT_CENTER; break;
+    case MP_SPEAKER_ID_BFL:  *channel = AV_CHAN_BOTTOM_FRONT_LEFT; break;
+    case MP_SPEAKER_ID_BFR:  *channel = AV_CHAN_BOTTOM_FRONT_RIGHT; break;
+    default:
+        // Includes MPV-only BBL/BBR and MP_SPEAKER_ID_NA.
         return false;
+    }
+    return true;
+}
 
-    enum AVChannel id = (enum AVChannel)speaker;
-    if (av_channel_name(name, sizeof(name), id) < 0)
+static bool mp_av_channel_to_speaker(enum AVChannel channel, uint8_t *speaker)
+{
+    switch (channel) {
+    case AV_CHAN_FRONT_LEFT:            *speaker = MP_SPEAKER_ID_FL; break;
+    case AV_CHAN_FRONT_RIGHT:           *speaker = MP_SPEAKER_ID_FR; break;
+    case AV_CHAN_FRONT_CENTER:          *speaker = MP_SPEAKER_ID_FC; break;
+    case AV_CHAN_LOW_FREQUENCY:         *speaker = MP_SPEAKER_ID_LFE; break;
+    case AV_CHAN_BACK_LEFT:             *speaker = MP_SPEAKER_ID_BL; break;
+    case AV_CHAN_BACK_RIGHT:            *speaker = MP_SPEAKER_ID_BR; break;
+    case AV_CHAN_FRONT_LEFT_OF_CENTER:  *speaker = MP_SPEAKER_ID_FLC; break;
+    case AV_CHAN_FRONT_RIGHT_OF_CENTER: *speaker = MP_SPEAKER_ID_FRC; break;
+    case AV_CHAN_BACK_CENTER:           *speaker = MP_SPEAKER_ID_BC; break;
+    case AV_CHAN_SIDE_LEFT:             *speaker = MP_SPEAKER_ID_SL; break;
+    case AV_CHAN_SIDE_RIGHT:            *speaker = MP_SPEAKER_ID_SR; break;
+    case AV_CHAN_TOP_CENTER:            *speaker = MP_SPEAKER_ID_TC; break;
+    case AV_CHAN_TOP_FRONT_LEFT:        *speaker = MP_SPEAKER_ID_TFL; break;
+    case AV_CHAN_TOP_FRONT_CENTER:      *speaker = MP_SPEAKER_ID_TFC; break;
+    case AV_CHAN_TOP_FRONT_RIGHT:       *speaker = MP_SPEAKER_ID_TFR; break;
+    case AV_CHAN_TOP_BACK_LEFT:         *speaker = MP_SPEAKER_ID_TBL; break;
+    case AV_CHAN_TOP_BACK_CENTER:       *speaker = MP_SPEAKER_ID_TBC; break;
+    case AV_CHAN_TOP_BACK_RIGHT:        *speaker = MP_SPEAKER_ID_TBR; break;
+    case AV_CHAN_STEREO_LEFT:           *speaker = MP_SPEAKER_ID_DL; break;
+    case AV_CHAN_STEREO_RIGHT:          *speaker = MP_SPEAKER_ID_DR; break;
+    case AV_CHAN_WIDE_LEFT:             *speaker = MP_SPEAKER_ID_WL; break;
+    case AV_CHAN_WIDE_RIGHT:            *speaker = MP_SPEAKER_ID_WR; break;
+    case AV_CHAN_SURROUND_DIRECT_LEFT:  *speaker = MP_SPEAKER_ID_SDL; break;
+    case AV_CHAN_SURROUND_DIRECT_RIGHT: *speaker = MP_SPEAKER_ID_SDR; break;
+    case AV_CHAN_LOW_FREQUENCY_2:       *speaker = MP_SPEAKER_ID_LFE2; break;
+    case AV_CHAN_TOP_SIDE_LEFT:         *speaker = MP_SPEAKER_ID_TSL; break;
+    case AV_CHAN_TOP_SIDE_RIGHT:        *speaker = MP_SPEAKER_ID_TSR; break;
+    case AV_CHAN_BOTTOM_FRONT_CENTER:   *speaker = MP_SPEAKER_ID_BFC; break;
+    case AV_CHAN_BOTTOM_FRONT_LEFT:     *speaker = MP_SPEAKER_ID_BFL; break;
+    case AV_CHAN_BOTTOM_FRONT_RIGHT:    *speaker = MP_SPEAKER_ID_BFR; break;
+    default:
+        // Do not turn an unknown FFmpeg channel into a potentially misleading
+        // speaker position. The caller can retain the channel count as UNSPEC.
         return false;
-
-    *channel = id;
+    }
     return true;
 }
 
@@ -53,13 +125,11 @@ bool mp_chmap_from_av_layout(struct mp_chmap *dst, const AVChannelLayout *src)
             return false;
         dst->num = src->nb_channels;
         for (int n = 0; n < src->nb_channels; n++) {
-            enum AVChannel id = src->u.map[n].id;
-            char name[32];
-            if (id >= 0 && id < MP_SPEAKER_ID_NA &&
-                av_channel_name(name, sizeof(name), id) >= 0)
-                dst->speaker[n] = id;
-            else
-                dst->speaker[n] = MP_SPEAKER_ID_NA;
+            if (!mp_av_channel_to_speaker(src->u.map[n].id,
+                                          &dst->speaker[n])) {
+                *dst = (struct mp_chmap) {0};
+                return false;
+            }
         }
         return mp_chmap_is_valid(dst);
     default:
