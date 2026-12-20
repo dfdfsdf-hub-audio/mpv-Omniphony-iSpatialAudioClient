@@ -147,6 +147,16 @@ void mp_chmap_to_av_layout(AVChannelLayout *dst, const struct mp_chmap *src)
     if (!mp_chmap_is_valid(src) || mp_chmap_is_unknown(src))
         return;
 
+    // Resolve every speaker before using a native mask. mp_chmap's
+    // WAVEFORMATEXTENSIBLE-derived IDs include Windows-only extensions such
+    // as BBL/BBR; their numeric values must not be mistaken for FFmpeg mask
+    // bits merely because they are below 64.
+    enum AVChannel channels[MP_NUM_CHANNELS];
+    for (int n = 0; n < src->num; n++) {
+        if (!mp_speaker_to_av_channel(src->speaker[n], &channels[n]))
+            return;
+    }
+
     uint64_t mask = mp_chmap_to_lavc(src);
     if (mask) {
         av_channel_layout_from_mask(dst, mask);
@@ -156,11 +166,6 @@ void mp_chmap_to_av_layout(AVChannelLayout *dst, const struct mp_chmap *src)
     // Native channel masks cannot express arbitrary speaker order. Use a
     // custom AVChannelLayout so layouts such as Omniphony's 9.1.6 retain
     // their per-channel speaker identities through libavfilter/libswresample.
-    enum AVChannel channels[MP_NUM_CHANNELS];
-    for (int n = 0; n < src->num; n++) {
-        if (!mp_speaker_to_av_channel(src->speaker[n], &channels[n]))
-            return;
-    }
 
     AVChannelCustom *map = av_calloc(src->num, sizeof(*map));
     if (!map)
