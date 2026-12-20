@@ -221,8 +221,10 @@ int main(void)
     mp_chmap_to_av_layout(&av_layout_7144, &layout_7144);
     assert_true(av_channel_layout_check(&av_layout_7144));
     assert_int_equal(av_layout_7144.nb_channels, 16);
-    assert_int_equal(av_layout_7144.order, AV_CHANNEL_ORDER_NATIVE);
-    assert_true(av_layout_7144.u.mask == mp_chmap_to_lavc(&layout_7144));
+    // BBL/BBR are mpv's Windows Spatial Audio extensions and have no
+    // corresponding AVChannel identifiers in FFmpeg 6.1. Keep the channel
+    // count, but do not mislabel those positions as native mask speakers.
+    assert_int_equal(av_layout_7144.order, AV_CHANNEL_ORDER_UNSPEC);
     av_channel_layout_uninit(&av_layout_7144);
 
     struct mp_chmap layout_916 = {0};
@@ -236,6 +238,14 @@ int main(void)
         MP_SPEAKER_ID_TSL, MP_SPEAKER_ID_TSR,
         MP_SPEAKER_ID_TBL, MP_SPEAKER_ID_TBR,
     };
+    const enum AVChannel expected_av_916[] = {
+        AV_CHAN_FRONT_LEFT, AV_CHAN_FRONT_RIGHT, AV_CHAN_FRONT_CENTER,
+        AV_CHAN_LOW_FREQUENCY, AV_CHAN_WIDE_LEFT, AV_CHAN_WIDE_RIGHT,
+        AV_CHAN_SIDE_LEFT, AV_CHAN_SIDE_RIGHT, AV_CHAN_BACK_LEFT,
+        AV_CHAN_BACK_RIGHT, AV_CHAN_TOP_FRONT_LEFT, AV_CHAN_TOP_FRONT_RIGHT,
+        AV_CHAN_TOP_SIDE_LEFT, AV_CHAN_TOP_SIDE_RIGHT,
+        AV_CHAN_TOP_BACK_LEFT, AV_CHAN_TOP_BACK_RIGHT,
+    };
     for (int n = 0; n < 16; n++)
         assert_int_equal(layout_916.speaker[n], expected_916[n]);
 
@@ -246,7 +256,7 @@ int main(void)
     assert_int_equal(av_layout_916.order, AV_CHANNEL_ORDER_CUSTOM);
     assert_int_equal(av_layout_916.nb_channels, 16);
     for (int n = 0; n < 16; n++)
-        assert_int_equal(av_layout_916.u.map[n].id, expected_916[n]);
+        assert_int_equal(av_layout_916.u.map[n].id, expected_av_916[n]);
     assert_true(mp_chmap_from_av_layout(&roundtrip_916, &av_layout_916));
     assert_true(mp_chmap_equals(&roundtrip_916, &layout_916));
     av_channel_layout_uninit(&av_layout_916);
