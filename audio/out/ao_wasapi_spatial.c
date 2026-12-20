@@ -217,6 +217,7 @@ static void unregister_mmcss(struct ao *ao)
     }
 }
 
+/* Map mpv speaker IDs to Windows static spatial-audio objects. */
 static AudioObjectType speaker_to_object(int speaker)
 {
     switch (speaker) {
