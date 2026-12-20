@@ -217,6 +217,7 @@ static void unregister_mmcss(struct ao *ao)
     }
 }
 
+/* Map mpv speaker IDs to Windows static spatial-audio objects. */
 static AudioObjectType speaker_to_object(int speaker)
 {
     switch (speaker) {
@@ -235,6 +236,8 @@ static AudioObjectType speaker_to_object(int speaker)
     case MP_SPEAKER_ID_TBR: return AudioObjectType_TopBackRight;
     case MP_SPEAKER_ID_BFL: return AudioObjectType_BottomFrontLeft;
     case MP_SPEAKER_ID_BFR: return AudioObjectType_BottomFrontRight;
+    case MP_SPEAKER_ID_BBL: return AudioObjectType_BottomBackLeft;
+    case MP_SPEAKER_ID_BBR: return AudioObjectType_BottomBackRight;
     default:                return AudioObjectType_None;
     }
 }

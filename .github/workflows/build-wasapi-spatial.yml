@@ -6,10 +6,13 @@ on:
     branches:
       - feature/wasapi-spatial-audio-orender
       - fix/swresample-na-plane-index
+      - fix/windows-clangcl-cmake-linker
+      - fix/windows-msvc-native-toolchain
     paths:
       - 'audio/out/**'
       - 'filters/**'
       - 'audio/chmap*'
+      - 'test/**'
       - 'meson.build'
       - 'ci/build-win32-spatial.ps1'
       - '.github/workflows/build-wasapi-spatial.yml'
@@ -21,17 +24,6 @@ jobs:
   windows-x64:
     name: Windows x64 - WASAPI Spatial Audio
     runs-on: windows-latest
-
-    env:
-      CC: 'ccache clang'
-      CXX: 'ccache clang++'
-      CC_LD: lld-link
-      CXX_LD: lld-link
-      WINDRES: llvm-rc
-      RUST_LD: lld-link
-      CCACHE_BASEDIR: ${{ github.workspace }}
-      CCACHE_DIR: '${{ github.workspace }}\.ccache'
-      CCACHE_MAXSIZE: 500M
 
     steps:
       - name: Disable autocrlf
@@ -47,7 +39,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install meson==1.9.2
-          choco install ccache nasm -y
+          choco install nasm -y
           ./ci/install-cmake.ps1 -arch x64
 
       - name: Update Meson WrapDB
@@ -116,6 +108,29 @@ jobs:
             -SkipAutomaticLocation `
             -DevCmdArguments "-arch=x64 -host_arch=x64"
 
+          # Use Clang's MSVC-compatible frontend for source compatibility,
+          # but force the native Microsoft linker for Windows linker options.
+          # Meson explicitly supports CC=clang-cl with CC_LD=link.
+          if (!(Get-Command clang-cl.exe -ErrorAction SilentlyContinue)) {
+            throw "clang-cl.exe was not found after entering the Visual Studio environment."
+          }
+          if (!(Get-Command link.exe -ErrorAction SilentlyContinue)) {
+            throw "MSVC link.exe was not found after entering the Visual Studio environment."
+          }
+
+          $env:CC = "clang-cl"
+          $env:CXX = "clang-cl"
+          $env:CC_LD = "link"
+          $env:CXX_LD = "link"
+
+          Write-Host "Selected compiler and linker:"
+          Get-Command clang-cl.exe | Format-List Source
+          Get-Command link.exe | Format-List Source
+          Write-Host "CC=$env:CC"
+          Write-Host "CXX=$env:CXX"
+          Write-Host "CC_LD=$env:CC_LD"
+          Write-Host "CXX_LD=$env:CXX_LD"
+
           ./ci/build-win32-spatial.ps1
 
       - name: Print Meson build log
@@ -125,6 +140,50 @@ jobs:
           if (Test-Path './build-spatial/meson-logs/meson-log.txt') {
             Get-Content './build-spatial/meson-logs/meson-log.txt'
           }
+
+      - name: Capture Windows build diagnostics
+        if: always()
+        shell: pwsh
+        run: |
+          $diag = Join-Path $pwd 'ci-diagnostics'
+          New-Item -ItemType Directory -Force -Path $diag | Out-Null
+
+          @(
+            "CC=$env:CC"
+            "CXX=$env:CXX"
+            "CC_LD=$env:CC_LD"
+            "CXX_LD=$env:CXX_LD"
+            "CFLAGS=$env:CFLAGS"
+            "CXXFLAGS=$env:CXXFLAGS"
+            "LDFLAGS=$env:LDFLAGS"
+            "CL=$env:CL"
+            "_CL_=$env:_CL_"
+            "LINK=$env:LINK"
+            "VSCMD_ARG_TGT_ARCH=$env:VSCMD_ARG_TGT_ARCH"
+          ) | Set-Content (Join-Path $diag 'environment.txt')
+
+          if (Test-Path './build-spatial/meson-private/coredata.dat') {
+            meson introspect --compilers build-spatial 2>&1 | Set-Content (Join-Path $diag 'meson-compilers.json')
+            meson introspect --buildoptions build-spatial 2>&1 | Set-Content (Join-Path $diag 'meson-buildoptions.json')
+            ninja -C build-spatial -t commands mpv.exe 2>&1 | Set-Content (Join-Path $diag 'mpv-ninja-commands.txt')
+            Copy-Item './build-spatial/build.ninja' $diag -ErrorAction SilentlyContinue
+            Copy-Item './build-spatial/meson-logs/meson-log.txt' $diag -ErrorAction SilentlyContinue
+            Get-ChildItem './build-spatial' -Recurse -File -Filter '*.rsp' -ErrorAction SilentlyContinue |
+              ForEach-Object { Copy-Item $_.FullName $diag -Force }
+            Get-ChildItem './build-spatial' -Recurse -File -Filter 'CMakeCache.txt' -ErrorAction SilentlyContinue |
+              ForEach-Object {
+                $safeName = ($_.Directory.Name + '-' + $_.Directory.Parent.Name + '-CMakeCache.txt')
+                Copy-Item $_.FullName (Join-Path $diag $safeName) -Force
+              }
+          }
+
+      - name: Upload Windows build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: mpv-wasapi-spatial-diagnostics
+          if-no-files-found: warn
+          path: ci-diagnostics/**
 
       - name: Run Meson tests
         id: tests
@@ -167,9 +226,3 @@ jobs:
             build-spatial/vulkan-*.dll
             build-spatial/libmpv.a
 
-      - name: Save cache
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: windows-x64-spatial-${{ github.run_id }}

@@ -1809,7 +1809,13 @@ features += {'libmpv-' + get_option('default_library'): get_option('libmpv')}
 # build targets
 if win32
     windows = import('windows')
-    res_flags = ['--codepage=65001']
+    # GNU windres accepts --codepage, while Microsoft's rc.exe uses /c.
+    # Clang-CL uses the MSVC resource compiler toolchain.
+    if cc.get_argument_syntax() == 'msvc'
+        res_flags = ['/c', '65001']
+    else
+        res_flags = ['--codepage=65001']
+    endif
 
     # Unintuitively, this compile operates out of the osdep subdirectory.
     # Hence, these includes are needed.

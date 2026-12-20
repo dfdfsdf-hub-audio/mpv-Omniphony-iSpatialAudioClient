@@ -63,12 +63,14 @@ run_command(python, '../shaderc_cmake/utils/git-sync-deps', check: true)
 cmake = import('cmake')
 opts = cmake.subproject_options()
 opts.add_cmake_defines({
-    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreaded',
+    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreadedDLL',
     'CMAKE_POLICY_DEFAULT_CMP0091': 'NEW',
     'SHADERC_SKIP_INSTALL': 'ON',
     'SHADERC_SKIP_TESTS': 'ON',
     'SHADERC_SKIP_EXAMPLES': 'ON',
-    'SHADERC_SKIP_COPYRIGHT_CHECK': 'ON'
+    'SHADERC_SKIP_COPYRIGHT_CHECK': 'ON',
+    # shaderc defaults this to OFF and overrides CMAKE_MSVC_RUNTIME_LIBRARY with static CRT.
+    'SHADERC_ENABLE_SHARED_CRT': 'ON'
 })
 shaderc_proj = cmake.subproject('shaderc_cmake', options: opts)
 shaderc_dep = declare_dependency(dependencies: [
@@ -94,7 +96,7 @@ project('spirv-cross', 'cpp', version: '0.59.0')
 cmake = import('cmake')
 opts = cmake.subproject_options()
 opts.add_cmake_defines({
-    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreaded',
+    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreadedDLL',
     'CMAKE_POLICY_DEFAULT_CMP0091': 'NEW',
     'SPIRV_CROSS_EXCEPTIONS_TO_ASSERTIONS': 'ON',
     'SPIRV_CROSS_CLI': 'OFF',
@@ -127,10 +129,12 @@ project('vulkan', 'cpp', version: '1.3.285')
 cmake = import('cmake')
 opts = cmake.subproject_options()
 opts.add_cmake_defines({
+    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreadedDLL',
+    'CMAKE_POLICY_DEFAULT_CMP0091': 'NEW',
     'UPDATE_DEPS': 'ON',
     'USE_GAS': 'ON',
 })
-opts.append_link_args(['-lcfgmgr32', '-Wl,/def:../subprojects/vulkan-loader/loader/vulkan-1.def'], target: 'vulkan')
+opts.append_link_args(['/DEF:../subprojects/vulkan-loader/loader/vulkan-1.def'], target: 'vulkan')
 vulkan_proj = cmake.subproject('vulkan-loader', options: opts)
 vulkan_dep = vulkan_proj.dependency('vulkan')
 meson.override_dependency('vulkan', vulkan_dep)
@@ -149,7 +153,8 @@ project('libjxl', 'cpp', version: '0.12.0')
 cmake = import('cmake')
 opts = cmake.subproject_options()
 opts.add_cmake_defines({
-    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreaded',
+    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreadedDLL',
+    'CMAKE_POLICY_DEFAULT_CMP0091': 'NEW',
     'BUILD_SHARED_LIBS': 'OFF',
     'BUILD_TESTING': 'OFF',
 })
@@ -181,7 +186,8 @@ project('aom', 'cpp', version: '3.13.1')
 cmake = import('cmake')
 opts = cmake.subproject_options()
 opts.add_cmake_defines({
-    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreaded',
+    'CMAKE_MSVC_RUNTIME_LIBRARY': 'MultiThreadedDLL',
+    'CMAKE_POLICY_DEFAULT_CMP0091': 'NEW',
     'BUILD_SHARED_LIBS': 'OFF',
     'BUILD_TESTING': 'OFF',
 })
@@ -265,6 +271,264 @@ clone-recursive = true
     }
 
     Set-Content -Path $project.Path -Value $content
+}
+
+# ============================================================
+# 6.0 FFmpeg Vulkan-Headers 1.4.370+ compatibility
+# ============================================================
+
+# Vulkan-Headers 1.4.370 removed the registry-generated macro for
+# VK_KHR_portability_subset because the extension was marked permanently
+# disabled. FFmpeg 8.0 still references that macro. Keep the extension name
+# as a literal string, matching the upstream FFmpeg compatibility fix.
+meson subprojects download ffmpeg
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to download FFmpeg."
+}
+
+$ffmpegVulkanSource = "$subprojects/ffmpeg/libavutil/hwcontext_vulkan.c"
+
+if (!(Test-Path $ffmpegVulkanSource)) {
+    throw "FFmpeg Vulkan hardware context source not found: $ffmpegVulkanSource"
+}
+
+$ffmpegVulkanContent = Get-Content $ffmpegVulkanSource -Raw
+$oldPortabilityName = "VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME"
+$newPortabilityName = '"VK_KHR_portability_subset"'
+
+if ($ffmpegVulkanContent.Contains($oldPortabilityName)) {
+    $ffmpegVulkanContent = $ffmpegVulkanContent.Replace($oldPortabilityName, $newPortabilityName)
+    Set-Content -Path $ffmpegVulkanSource -Value $ffmpegVulkanContent -NoNewline
+    Write-Host "Patched FFmpeg Vulkan portability-subset extension name."
+}
+elseif ($ffmpegVulkanContent.Contains($newPortabilityName)) {
+    Write-Host "FFmpeg Vulkan portability-subset compatibility patch already applied."
+}
+else {
+    throw "Unable to locate FFmpeg VK_KHR_portability_subset reference. Upstream source may have changed."
+}
+
+# ============================================================
+# 6.1 libplacebo MSVC C11 atomics compatibility
+# ============================================================
+
+# Fetch libplacebo before Meson setup so its atomic feature test can be
+# patched deterministically. The upstream probe uses "_Atomic uint32_t",
+# which is not accepted by MSVC's stdatomic.h compatibility macros.
+meson subprojects download libplacebo
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to download libplacebo."
+}
+
+# ============================================================
+# 6.1 libplacebo MSVC compiler-flag compatibility
+# ============================================================
+
+# libplacebo currently adds GCC/Clang-only warning and optimization flags
+# unconditionally. MSVC cl.exe interprets these as invalid options (for
+# example, /Wundef triggers D8021). Keep the shared preprocessor defines,
+# but add GCC/Clang warning flags only for non-MSVC compiler syntax.
+$libplaceboRootMeson = "$subprojects/libplacebo/meson.build"
+
+if (!(Test-Path $libplaceboRootMeson)) {
+    throw "libplacebo meson.build not found: $libplaceboRootMeson"
+}
+
+$libplaceboRootContent = Get-Content $libplaceboRootMeson -Raw
+
+$oldCompilerFlags = @'
+### Global build options
+build_opts = [
+  # Warnings
+  '-Wundef', '-Wshadow', '-Wparentheses', '-Wpointer-arith',
+  '-fno-math-errno', '-fno-signed-zeros', '-fno-trapping-math',
+]
+
+link_args = []
+
+cc = meson.get_compiler('c')
+cxx = meson.get_compiler('cpp')
+
+c_opts = [
+  '-D_ISOC99_SOURCE', '-D_ISOC11_SOURCE', '-D_GNU_SOURCE', '-U__STRICT_ANSI__',
+  '-Wmissing-prototypes',
+
+  # Warnings to ignore
+  '-Wno-sign-compare', '-Wno-unused-parameter',
+  '-Wno-missing-field-initializers', '-Wno-type-limits',
+
+  # Warnings to treat as errors
+  '-Werror=implicit-function-declaration',
+]
+'@
+
+$newCompilerFlags = @'
+### Global build options
+cc = meson.get_compiler('c')
+cxx = meson.get_compiler('cpp')
+
+build_opts = []
+c_opts = [
+  '-D_ISOC99_SOURCE', '-D_ISOC11_SOURCE', '-D_GNU_SOURCE', '-U__STRICT_ANSI__',
+]
+
+if cc.get_argument_syntax() != 'msvc'
+  build_opts += [
+    '-Wundef', '-Wshadow', '-Wparentheses', '-Wpointer-arith',
+    '-fno-math-errno', '-fno-signed-zeros', '-fno-trapping-math',
+  ]
+  c_opts += [
+    '-Wmissing-prototypes',
+    '-Wno-sign-compare', '-Wno-unused-parameter',
+    '-Wno-missing-field-initializers', '-Wno-type-limits',
+    '-Werror=implicit-function-declaration',
+  ]
+endif
+
+link_args = []
+'@
+
+if ($libplaceboRootContent.Contains($newCompilerFlags)) {
+    Write-Host "libplacebo MSVC compiler-flag compatibility patch already applied."
+}
+elseif ($libplaceboRootContent.Contains($oldCompilerFlags)) {
+    $libplaceboRootContent = $libplaceboRootContent.Replace($oldCompilerFlags, $newCompilerFlags)
+    Set-Content -Path $libplaceboRootMeson -Value $libplaceboRootContent -NoNewline
+    Write-Host "Patched libplacebo GCC/Clang-only flags for MSVC."
+}
+else {
+    throw "Unable to locate libplacebo global compiler flags. Upstream source may have changed."
+}
+
+$libplaceboMeson = "$subprojects/libplacebo/src/meson.build"
+
+if (!(Test-Path $libplaceboMeson)) {
+    throw "libplacebo src/meson.build not found: $libplaceboMeson"
+}
+
+$libplaceboContent = Get-Content $libplaceboMeson -Raw
+
+$oldAtomicBlock = @'
+# Work around missing atomics on some (obscure) platforms
+atomic_test = '''
+#include <stdatomic.h>
+#include <stdint.h>
+int main(void) {
+  _Atomic uint32_t x32;
+  atomic_init(&x32, 0);
+}'''
+
+if not cc.links(atomic_test)
+  build_deps += cc.find_library('atomic')
+endif
+'@
+
+$newAtomicBlock = @'
+# Work around missing atomics on some (obscure) platforms.
+# MSVC exposes C11 atomics through its stdatomic.h compatibility layer.
+# Use the standard _Atomic(type) spelling, and enable that implementation.
+atomic_test = '''
+#include <stdatomic.h>
+#include <stdint.h>
+int main(void) {
+  _Atomic(uint32_t) x32;
+  atomic_init(&x32, 0);
+}'''
+
+atomic_args = []
+if cc.get_id() == 'msvc'
+  atomic_args += ['/experimental:c11atomics']
+  add_project_arguments(atomic_args, language: 'c')
+endif
+
+if not cc.links(atomic_test, args: atomic_args)
+  if cc.get_id() == 'msvc'
+    error('MSVC C11 atomics are unavailable. Update the Visual Studio C++ toolchain.')
+  endif
+  build_deps += cc.find_library('atomic')
+endif
+'@
+
+if ($libplaceboContent.Contains($newAtomicBlock)) {
+    Write-Host "libplacebo MSVC C11 atomics patch already applied."
+}
+elseif ($libplaceboContent.Contains($oldAtomicBlock)) {
+    $libplaceboContent = $libplaceboContent.Replace($oldAtomicBlock, $newAtomicBlock)
+    Set-Content -Path $libplaceboMeson -Value $libplaceboContent -NoNewline
+    Write-Host "Applied libplacebo MSVC C11 atomics compatibility patch."
+}
+else {
+    throw "Unable to locate the expected libplacebo atomic test. Upstream source may have changed."
+}
+
+# ============================================================
+# 6.2 Vulkan Loader CMake/MSVC linker argument compatibility
+# ============================================================
+
+# Meson's CMake subproject backend currently forwards CMake's LINKER:
+# wrapper literally to link.exe in this build. MSVC link.exe does not
+# understand that wrapper; pass the native linker switches instead.
+meson subprojects download vulkan-loader
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to download Vulkan-Loader."
+}
+
+$vulkanCMake = "$subprojects/vulkan-loader/CMakeLists.txt"
+
+if (!(Test-Path $vulkanCMake)) {
+    throw "Vulkan-Loader CMakeLists.txt not found: $vulkanCMake"
+}
+
+$vulkanContent = Get-Content $vulkanCMake -Raw
+
+# Keep Control Flow Guard enabled, but do not export EHCONT as an
+# INTERFACE link option: Meson's CMake dependency bridge propagates that
+# option to mpv.exe, whose third-party static objects were not built with
+# /guard:ehcont. Apply EHCONT privately to the Vulkan Loader DLL instead.
+$vulkanPatched = $vulkanContent.Replace('"LINKER:/guard:cf"', '"/guard:cf"')
+$ehcontInterfaceOption = 'target_link_options(loader_common_options INTERFACE "LINKER:/guard:ehcont")'
+if ($vulkanPatched.Contains($ehcontInterfaceOption)) {
+    $vulkanPatched = $vulkanPatched.Replace(
+        $ehcontInterfaceOption,
+        '# EHCONT is applied privately to the Vulkan Loader DLL in loader/CMakeLists.txt.'
+    )
+}
+elseif (-not $vulkanPatched.Contains('EHCONT is applied privately to the Vulkan Loader DLL')) {
+    throw "Unable to locate Vulkan-Loader EHCONT INTERFACE link option."
+}
+
+if ($vulkanPatched.Contains('"LINKER:/guard:cf"')) {
+    throw "Failed to normalize Vulkan-Loader Control Flow Guard linker option."
+}
+
+Set-Content -Path $vulkanCMake -Value $vulkanPatched -NoNewline
+
+$loaderCMake = "$subprojects/vulkan-loader/loader/CMakeLists.txt"
+if (!(Test-Path $loaderCMake)) {
+    throw "Vulkan-Loader loader/CMakeLists.txt not found: $loaderCMake"
+}
+
+$loaderContent = Get-Content $loaderCMake -Raw
+$privateEhcontOption = 'target_link_options(vulkan PRIVATE "/guard:ehcont")'
+if (-not $loaderContent.Contains($privateEhcontOption)) {
+    $loaderAnchor = 'target_link_libraries(vulkan PRIVATE loader_specific_options)'
+    $loaderAnchorIndex = $loaderContent.IndexOf($loaderAnchor)
+    if ($loaderAnchorIndex -lt 0) {
+        throw "Unable to locate Vulkan Loader target link configuration."
+    }
+    $insertAt = $loaderAnchorIndex + $loaderAnchor.Length
+    $loaderContent = $loaderContent.Insert(
+        $insertAt,
+        [Environment]::NewLine + '    ' + $privateEhcontOption
+    )
+    Set-Content -Path $loaderCMake -Value $loaderContent -NoNewline
+    Write-Host "Scoped EHCONT linker metadata to the Vulkan Loader DLL."
+}
+else {
+    Write-Host "Vulkan Loader private EHCONT linker option already applied."
 }
 
 # ============================================================
