@@ -483,18 +483,52 @@ if (!(Test-Path $vulkanCMake)) {
 }
 
 $vulkanContent = Get-Content $vulkanCMake -Raw
-$vulkanPatched = $vulkanContent.Replace('"LINKER:/guard:cf"', '"/guard:cf"')
-$vulkanPatched = $vulkanPatched.Replace('"LINKER:/guard:ehcont"', '"/guard:ehcont"')
 
-if ($vulkanPatched -eq $vulkanContent) {
-    if ($vulkanContent.Contains('"LINKER:/guard:cf"') -or $vulkanContent.Contains('"LINKER:/guard:ehcont"')) {
-        throw "Failed to patch Vulkan-Loader MSVC linker options."
+# Keep Control Flow Guard enabled, but do not export EHCONT as an
+# INTERFACE link option: Meson's CMake dependency bridge propagates that
+# option to mpv.exe, whose third-party static objects were not built with
+# /guard:ehcont. Apply EHCONT privately to the Vulkan Loader DLL instead.
+$vulkanPatched = $vulkanContent.Replace('"LINKER:/guard:cf"', '"/guard:cf"')
+$ehcontInterfaceOption = 'target_link_options(loader_common_options INTERFACE "LINKER:/guard:ehcont")'
+if ($vulkanPatched.Contains($ehcontInterfaceOption)) {
+    $vulkanPatched = $vulkanPatched.Replace(
+        $ehcontInterfaceOption,
+        '# EHCONT is applied privately to the Vulkan Loader DLL in loader/CMakeLists.txt.'
+    )
+}
+elseif (-not $vulkanPatched.Contains('EHCONT is applied privately to the Vulkan Loader DLL')) {
+    throw "Unable to locate Vulkan-Loader EHCONT INTERFACE link option."
+}
+
+if ($vulkanPatched.Contains('"LINKER:/guard:cf"')) {
+    throw "Failed to normalize Vulkan-Loader Control Flow Guard linker option."
+}
+
+Set-Content -Path $vulkanCMake -Value $vulkanPatched -NoNewline
+
+$loaderCMake = "$subprojects/vulkan-loader/loader/CMakeLists.txt"
+if (!(Test-Path $loaderCMake)) {
+    throw "Vulkan-Loader loader/CMakeLists.txt not found: $loaderCMake"
+}
+
+$loaderContent = Get-Content $loaderCMake -Raw
+$privateEhcontOption = 'target_link_options(vulkan PRIVATE "/guard:ehcont")'
+if (-not $loaderContent.Contains($privateEhcontOption)) {
+    $loaderAnchor = 'target_link_libraries(vulkan PRIVATE loader_specific_options)'
+    $loaderAnchorIndex = $loaderContent.IndexOf($loaderAnchor)
+    if ($loaderAnchorIndex -lt 0) {
+        throw "Unable to locate Vulkan Loader target link configuration."
     }
-    Write-Host "Vulkan-Loader linker options already use native MSVC syntax."
+    $insertAt = $loaderAnchorIndex + $loaderAnchor.Length
+    $loaderContent = $loaderContent.Insert(
+        $insertAt,
+        [Environment]::NewLine + '    ' + $privateEhcontOption
+    )
+    Set-Content -Path $loaderCMake -Value $loaderContent -NoNewline
+    Write-Host "Scoped EHCONT linker metadata to the Vulkan Loader DLL."
 }
 else {
-    Set-Content -Path $vulkanCMake -Value $vulkanPatched -NoNewline
-    Write-Host "Patched Vulkan-Loader LINKER: options for MSVC."
+    Write-Host "Vulkan Loader private EHCONT linker option already applied."
 }
 
 # ============================================================
