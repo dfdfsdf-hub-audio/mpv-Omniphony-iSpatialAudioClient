@@ -221,10 +221,18 @@ int main(void)
     mp_chmap_to_av_layout(&av_layout_7144, &layout_7144);
     assert_true(av_channel_layout_check(&av_layout_7144));
     assert_int_equal(av_layout_7144.nb_channels, 16);
-    // BBL/BBR are mpv's Windows Spatial Audio extensions and have no
-    // corresponding AVChannel identifiers in FFmpeg 6.1. Keep the channel
-    // count, but do not mislabel those positions as native mask speakers.
-    assert_int_equal(av_layout_7144.order, AV_CHANNEL_ORDER_UNSPEC);
+    // FFmpeg 6.1 has no dedicated AVChannel IDs for BBL/BBR. Preserve
+    // their identities as named AV_CHAN_UNKNOWN entries in a custom layout.
+    assert_int_equal(av_layout_7144.order, AV_CHANNEL_ORDER_CUSTOM);
+    assert_int_equal(av_layout_7144.u.map[12].id, AV_CHAN_BOTTOM_FRONT_LEFT);
+    assert_int_equal(av_layout_7144.u.map[13].id, AV_CHAN_BOTTOM_FRONT_RIGHT);
+    assert_int_equal(av_layout_7144.u.map[14].id, AV_CHAN_UNKNOWN);
+    assert_int_equal(av_layout_7144.u.map[15].id, AV_CHAN_UNKNOWN);
+    assert_string_equal(av_layout_7144.u.map[14].name, "BBL");
+    assert_string_equal(av_layout_7144.u.map[15].name, "BBR");
+    struct mp_chmap roundtrip_7144 = {0};
+    assert_true(mp_chmap_from_av_layout(&roundtrip_7144, &av_layout_7144));
+    assert_true(mp_chmap_equals(&roundtrip_7144, &layout_7144));
     av_channel_layout_uninit(&av_layout_7144);
 
     struct mp_chmap layout_916 = {0};
