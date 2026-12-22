@@ -485,7 +485,7 @@ jobs:
 
   freebsd:
     runs-on: ubuntu-latest # until https://github.com/actions/runner/issues/385
-    timeout-minutes: 15 # avoid any weirdness with the VM
+    timeout-minutes: 25 # allow VM boot, dependency installation, build and test time
     steps:
     - uses: actions/checkout@v6
     - name: Test in FreeBSD VM
