@@ -40,6 +40,22 @@
 #include "osdep/timer.h"
 #include "osdep/windows_utils.h"
 
+/*
+ * The Windows SDK declares these Spatial Audio IIDs as extern constants,
+ * but does not provide their definitions in every SDK/toolchain combination.
+ * Keep the interface identifiers local so the backend does not depend on
+ * optional UUID import-library coverage.
+ */
+static const IID spatial_audio_client_iid = {
+    0xbbf8e066, 0xaaaa, 0x49be,
+    {0x9a, 0x4d, 0xfd, 0x2a, 0x85, 0x8e, 0xa2, 0x7f}
+};
+
+static const IID spatial_audio_object_render_stream_iid = {
+    0xbab5f473, 0xb423, 0x477b,
+    {0x85, 0xf5, 0xb5, 0xa3, 0x32, 0xa0, 0x41, 0x53}
+};
+
 struct spatial_object {
     AudioObjectType type;
     ISpatialAudioObject *object;
@@ -568,7 +584,7 @@ static bool activate_spatial(struct ao *ao)
 
     HRESULT hr = IMMDevice_Activate(
         p->device,
-        &IID_ISpatialAudioClient,
+        &spatial_audio_client_iid,
         CLSCTX_INPROC_SERVER,
         NULL,
         (void **)&p->client
@@ -645,7 +661,7 @@ static bool activate_spatial(struct ao *ao)
     hr = ISpatialAudioClient_ActivateSpatialAudioStream(
         p->client,
         &activation,
-        &IID_ISpatialAudioObjectRenderStream,
+        &spatial_audio_object_render_stream_iid,
         (void **)&p->stream
     );
 
