@@ -6,7 +6,6 @@ on:
       - master
       - ci
       - 'release/**'
-      - 'feature/wasapi-spatial-9-1-6'
     paths-ignore:
       - 'DOCS/**'
       - 'TOOLS/lua/**'
