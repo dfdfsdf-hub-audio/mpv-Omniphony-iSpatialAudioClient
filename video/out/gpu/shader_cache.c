@@ -484,7 +484,9 @@ static const char *vao_glsl_type(const struct ra_renderpass_input *e)
     case 2: return "vec2";
     case 3: return "vec3";
     case 4: return "vec4";
-    default: MP_ASSERT_UNREACHABLE();
+    default:
+        MP_ASSERT_UNREACHABLE();
+        return NULL;
     }
 }
 
