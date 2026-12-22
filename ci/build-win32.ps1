@@ -268,24 +268,39 @@ if (-not (Test-Path $ffmpegVulkanSource)) {
     throw "FFmpeg Vulkan source was not found: $ffmpegVulkanSource"
 }
 $ffmpegVulkanText = [System.IO.File]::ReadAllText((Resolve-Path $ffmpegVulkanSource))
-$oldPortabilityName = '{ VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME, FF_VK_EXT_PORTABILITY_SUBSET },'
-$newPortabilityName = '{ "VK_KHR_portability_subset", FF_VK_EXT_PORTABILITY_SUBSET },'
-$oldPortabilityCount = [regex]::Matches(
-    $ffmpegVulkanText,
-    [regex]::Escape($oldPortabilityName)
-).Count
-if ($oldPortabilityCount -eq 1) {
-    $ffmpegVulkanText = $ffmpegVulkanText.Replace(
-        $oldPortabilityName,
-        $newPortabilityName
+$oldPortabilityPattern = '(?m)^(\s*\{\s*)VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME(\s*,\s*FF_VK_EXT_PORTABILITY_SUBSET\s*\},\s*)
+
+ninja -C build mpv.exe mpv.com libmpv.a
+cp ./build/subprojects/vulkan-loader/vulkan.dll ./build/vulkan-1.dll
+cp ./etc/mpv-*.bat ./build
+./build/mpv.com -v --no-config
+
+$newPortabilityPattern = '(?m)^\s*\{\s*"VK_KHR_portability_subset"\s*,\s*FF_VK_EXT_PORTABILITY_SUBSET\s*\},\s*
+
+ninja -C build mpv.exe mpv.com libmpv.a
+cp ./build/subprojects/vulkan-loader/vulkan.dll ./build/vulkan-1.dll
+cp ./etc/mpv-*.bat ./build
+./build/mpv.com -v --no-config
+
+$oldPortabilityMatches = [regex]::Matches($ffmpegVulkanText, $oldPortabilityPattern)
+$newPortabilityMatches = [regex]::Matches($ffmpegVulkanText, $newPortabilityPattern)
+
+if ($oldPortabilityMatches.Count -eq 1 -and $newPortabilityMatches.Count -eq 0) {
+    # Replace only the extension-name token; tolerate upstream whitespace changes.
+    $ffmpegVulkanText = [regex]::Replace(
+        $ffmpegVulkanText,
+        $oldPortabilityPattern,
+        '$1"VK_KHR_portability_subset"$2'
     )
     [System.IO.File]::WriteAllText(
         (Resolve-Path $ffmpegVulkanSource),
         $ffmpegVulkanText,
         [System.Text.UTF8Encoding]::new($false)
     )
-} elseif (-not $ffmpegVulkanText.Contains($newPortabilityName)) {
-    throw "Unexpected FFmpeg Vulkan portability-subset source; refusing an unsafe patch."
+} elseif ($oldPortabilityMatches.Count -eq 0 -and $newPortabilityMatches.Count -eq 1) {
+    Write-Host "FFmpeg Vulkan portability-subset extension name is already compatible."
+} else {
+    throw "Unexpected FFmpeg Vulkan portability-subset source (macro matches: $($oldPortabilityMatches.Count), string-literal matches: $($newPortabilityMatches.Count)); refusing an unsafe patch."
 }
 
 ninja -C build mpv.exe mpv.com libmpv.a
