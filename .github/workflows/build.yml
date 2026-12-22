@@ -545,12 +545,16 @@ jobs:
         include:
           - sys: "clang64"
             os: "windows-latest"
+            prefix: "mingw-w64-clang-x86_64"
           - sys: "mingw64"
             os: "windows-latest"
+            prefix: "mingw-w64-x86_64"
           - sys: "ucrt64"
             os: "windows-latest"
+            prefix: "mingw-w64-ucrt-x86_64"
           - sys: "clangarm64"
             os: "windows-11-arm"
+            prefix: "mingw-w64-clang-aarch64"
     defaults:
       run:
         shell: msys2 {0}
@@ -566,33 +570,33 @@ jobs:
           msystem: ${{ matrix.sys }}
           update: true
           install: git
-          pacboy: >-
-            angleproject:p
-            ca-certificates:p
-            cc:p
-            cppwinrt:p
-            ffmpeg:p
-            lcms2:p
-            libarchive:p
-            libass:p
-            libcdio-paranoia:p
-            libdvdnav:p
-            libjpeg-turbo:p
-            libplacebo:p
-            lua51:p
-            meson:p
-            ninja:p
-            pkgconf:p
-            python:p
-            rst2pdf:p
-            rubberband:p
-            rust:p
-            shaderc:p
-            spirv-cross:p
-            uchardet:p
-            vapoursynth:p
-            vulkan-devel:p
 
+      - name: Install MinGW dependencies
+        run: |
+          pacman -S --needed --noconfirm \
+            ${{ matrix.prefix }}-angleproject \
+            ${{ matrix.prefix }}-cc \
+            ${{ matrix.prefix }}-cppwinrt \
+            ${{ matrix.prefix }}-ffmpeg \
+            ${{ matrix.prefix }}-lcms2 \
+            ${{ matrix.prefix }}-libarchive \
+            ${{ matrix.prefix }}-libass \
+            ${{ matrix.prefix }}-libcdio-paranoia \
+            ${{ matrix.prefix }}-libdvdnav \
+            ${{ matrix.prefix }}-libjpeg-turbo \
+            ${{ matrix.prefix }}-libplacebo \
+            ${{ matrix.prefix }}-lua51 \
+            ${{ matrix.prefix }}-meson \
+            ${{ matrix.prefix }}-ninja \
+            ${{ matrix.prefix }}-pkgconf \
+            ${{ matrix.prefix }}-python \
+            ${{ matrix.prefix }}-rubberband \
+            ${{ matrix.prefix }}-rust \
+            ${{ matrix.prefix }}-shaderc \
+            ${{ matrix.prefix }}-spirv-cross \
+            ${{ matrix.prefix }}-uchardet \
+            ${{ matrix.prefix }}-vapoursynth \
+            ${{ matrix.prefix }}-vulkan-devel
       - name: Build with meson
         id: build
         run: |
