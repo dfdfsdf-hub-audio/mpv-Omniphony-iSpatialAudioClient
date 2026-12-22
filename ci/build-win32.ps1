@@ -259,48 +259,39 @@ meson setup build `
     -Drubberband=disabled `
     -Dwayland=disabled `
     -Dx11=disabled
-# FFmpeg 8.0's Vulkan backend still references the portability-subset
-# extension-name macro removed by Vulkan-Headers 1.4.370. Backport the
-# upstream FFmpeg fix while preserving the extension string for older
-# portability implementations.
+
+# FFmpeg 8.0's Vulkan backend may reference the portability-subset
+# extension-name macro removed by newer Vulkan-Headers releases.
+# Replace only that identifier after Meson has populated the FFmpeg subproject.
 $ffmpegVulkanSource = Join-Path $subprojects "ffmpeg/libavutil/hwcontext_vulkan.c"
 if (-not (Test-Path $ffmpegVulkanSource)) {
     throw "FFmpeg Vulkan source was not found: $ffmpegVulkanSource"
 }
+
 $ffmpegVulkanText = [System.IO.File]::ReadAllText((Resolve-Path $ffmpegVulkanSource))
-$oldPortabilityPattern = '(?m)^(\s*\{\s*)VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME(\s*,\s*FF_VK_EXT_PORTABILITY_SUBSET\s*\},\s*)
+$oldPortabilityToken = 'VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME'
+$newPortabilityToken = '"VK_KHR_portability_subset"'
+$oldPortabilityCount = [regex]::Matches(
+    $ffmpegVulkanText,
+    [regex]::Escape($oldPortabilityToken)
+).Count
+$newPortabilityCount = [regex]::Matches(
+    $ffmpegVulkanText,
+    [regex]::Escape($newPortabilityToken)
+).Count
 
-ninja -C build mpv.exe mpv.com libmpv.a
-cp ./build/subprojects/vulkan-loader/vulkan.dll ./build/vulkan-1.dll
-cp ./etc/mpv-*.bat ./build
-./build/mpv.com -v --no-config
-
-$newPortabilityPattern = '(?m)^\s*\{\s*"VK_KHR_portability_subset"\s*,\s*FF_VK_EXT_PORTABILITY_SUBSET\s*\},\s*
-
-ninja -C build mpv.exe mpv.com libmpv.a
-cp ./build/subprojects/vulkan-loader/vulkan.dll ./build/vulkan-1.dll
-cp ./etc/mpv-*.bat ./build
-./build/mpv.com -v --no-config
-
-$oldPortabilityMatches = [regex]::Matches($ffmpegVulkanText, $oldPortabilityPattern)
-$newPortabilityMatches = [regex]::Matches($ffmpegVulkanText, $newPortabilityPattern)
-
-if ($oldPortabilityMatches.Count -eq 1 -and $newPortabilityMatches.Count -eq 0) {
-    # Replace only the extension-name token; tolerate upstream whitespace changes.
-    $ffmpegVulkanText = [regex]::Replace(
-        $ffmpegVulkanText,
-        $oldPortabilityPattern,
-        '$1"VK_KHR_portability_subset"$2'
-    )
+if ($oldPortabilityCount -eq 1 -and $newPortabilityCount -eq 0) {
+    $ffmpegVulkanText = $ffmpegVulkanText.Replace($oldPortabilityToken, $newPortabilityToken)
     [System.IO.File]::WriteAllText(
         (Resolve-Path $ffmpegVulkanSource),
         $ffmpegVulkanText,
         [System.Text.UTF8Encoding]::new($false)
     )
-} elseif ($oldPortabilityMatches.Count -eq 0 -and $newPortabilityMatches.Count -eq 1) {
+    Write-Host "Patched FFmpeg Vulkan portability-subset extension name."
+} elseif ($oldPortabilityCount -eq 0 -and $newPortabilityCount -eq 1) {
     Write-Host "FFmpeg Vulkan portability-subset extension name is already compatible."
 } else {
-    throw "Unexpected FFmpeg Vulkan portability-subset source (macro matches: $($oldPortabilityMatches.Count), string-literal matches: $($newPortabilityMatches.Count)); refusing an unsafe patch."
+    throw "Unexpected FFmpeg Vulkan source (macro matches: $oldPortabilityCount, string-literal matches: $newPortabilityCount); refusing an unsafe patch."
 }
 
 ninja -C build mpv.exe mpv.com libmpv.a
