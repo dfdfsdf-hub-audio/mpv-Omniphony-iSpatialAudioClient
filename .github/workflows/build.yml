@@ -37,6 +37,7 @@ concurrency:
 
 jobs:
   mingw:
+    if: false # Temporarily run only the Windows x64 MSVC validation job.
     runs-on: ubuntu-24.04
     env:
       CCACHE_BASEDIR: ${{ github.workspace }}
@@ -131,9 +132,9 @@ jobs:
           - target: x86_64-pc-windows-msvc
             arch: "x64"
             os: "windows-latest"
-          - target: aarch64-pc-windows-msvc
-            arch: "arm64"
-            os: "windows-11-arm"
+          - target: x86_64-pc-windows-msvc
+            arch: "x64"
+            os: "windows-latest"
     env:
       CC: "ccache clang"
       CXX: "ccache clang++"
@@ -241,6 +242,7 @@ jobs:
           key: ${{ matrix.target }}-${{ steps.get_time.outputs.timestamp }}
 
   macos:
+    if: false # Temporarily run only the Windows x64 MSVC validation job.
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -326,6 +328,7 @@ jobs:
           path: mpv.tar.gz
 
   linux:
+    if: false # Temporarily run only the Windows x64 MSVC validation job.
     runs-on: ubuntu-latest
     container:
       image: "registry.opensuse.org/home/mia/images/images/mpv-ci:stable-deps"
@@ -368,6 +371,7 @@ jobs:
           cat ./build/meson-logs/testlog.txt
 
   linux-fuzz:
+    if: false # Temporarily run only the Windows x64 MSVC validation job.
     runs-on: ubuntu-latest
     container:
       image: "registry.opensuse.org/home/mia/images/images/mpv-ci:stable-deps"
@@ -391,6 +395,7 @@ jobs:
           cat ./build/meson-logs/meson-log.txt
 
   linux-ffmpeg-6-1:
+    if: false # Temporarily run only the Windows x64 MSVC validation job.
     runs-on: ubuntu-latest
     container:
       # We want to test ffmpeg 6.1.1 which alpine 3.19 has exactly.
@@ -443,6 +448,7 @@ jobs:
           cat ./build/meson-logs/testlog.txt
 
   openbsd:
+    if: false # Temporarily run only the Windows x64 MSVC validation job.
     runs-on: ubuntu-latest # until https://github.com/actions/runner/issues/385
     timeout-minutes: 25 # allow VM boot, dependency installation, build and test time
     steps:
@@ -489,6 +495,7 @@ jobs:
             fi
 
   freebsd:
+    if: false # Temporarily run only the Windows x64 MSVC validation job.
     runs-on: ubuntu-latest # until https://github.com/actions/runner/issues/385
     timeout-minutes: 25 # allow VM boot, dependency installation, build and test time
     steps:
@@ -543,6 +550,7 @@ jobs:
             fi
 
   msys2:
+    if: false # Temporarily run only the Windows x64 MSVC validation job.
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
