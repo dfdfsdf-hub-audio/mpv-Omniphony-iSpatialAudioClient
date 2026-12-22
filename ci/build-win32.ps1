@@ -259,6 +259,35 @@ meson setup build `
     -Drubberband=disabled `
     -Dwayland=disabled `
     -Dx11=disabled
+# FFmpeg 8.0's Vulkan backend still references the portability-subset
+# extension-name macro removed by Vulkan-Headers 1.4.370. Backport the
+# upstream FFmpeg fix while preserving the extension string for older
+# portability implementations.
+$ffmpegVulkanSource = Join-Path $subprojects "ffmpeg/libavutil/hwcontext_vulkan.c"
+if (-not (Test-Path $ffmpegVulkanSource)) {
+    throw "FFmpeg Vulkan source was not found: $ffmpegVulkanSource"
+}
+$ffmpegVulkanText = [System.IO.File]::ReadAllText((Resolve-Path $ffmpegVulkanSource))
+$oldPortabilityName = '{ VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME, FF_VK_EXT_PORTABILITY_SUBSET },'
+$newPortabilityName = '{ "VK_KHR_portability_subset", FF_VK_EXT_PORTABILITY_SUBSET },'
+$oldPortabilityCount = [regex]::Matches(
+    $ffmpegVulkanText,
+    [regex]::Escape($oldPortabilityName)
+).Count
+if ($oldPortabilityCount -eq 1) {
+    $ffmpegVulkanText = $ffmpegVulkanText.Replace(
+        $oldPortabilityName,
+        $newPortabilityName
+    )
+    [System.IO.File]::WriteAllText(
+        (Resolve-Path $ffmpegVulkanSource),
+        $ffmpegVulkanText,
+        [System.Text.UTF8Encoding]::new($false)
+    )
+} elseif (-not $ffmpegVulkanText.Contains($newPortabilityName)) {
+    throw "Unexpected FFmpeg Vulkan portability-subset source; refusing an unsafe patch."
+}
+
 ninja -C build mpv.exe mpv.com libmpv.a
 cp ./build/subprojects/vulkan-loader/vulkan.dll ./build/vulkan-1.dll
 cp ./etc/mpv-*.bat ./build
