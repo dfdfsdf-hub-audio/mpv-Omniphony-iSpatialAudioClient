@@ -308,6 +308,7 @@ build=mingw_build
 rm -rf $build
 
 meson setup $build --cross-file "$prefix_dir/crossfile" $common_args \
+  -Ddefault_library=static \
   --buildtype debugoptimized \
   --force-fallback-for=mujs \
   -Dmujs:werror=false \
@@ -320,6 +321,16 @@ if [ "$2" = pack ]; then
     mkdir -p artifact/tmp
     echo "Copying:"
     cp -pv $build/mpv.com $build/mpv.exe etc/mpv-*.bat artifact/
+    # Ship the static libmpv archive and public headers for MinGW consumers.
+    test -f "$build/libmpv.a" || {
+        echo "Error: expected static libmpv archive not found: $build/libmpv.a"
+        find "$build" -maxdepth 2 -type f \( -name 'libmpv*' -o -name 'mpv*.a' \) -print
+        exit 1
+    }
+    mkdir -p artifact/include/mpv
+    cp -pv "$build/libmpv.a" artifact/
+    cp -pv include/mpv/client.h include/mpv/render.h \
+        include/mpv/render_gl.h include/mpv/stream_cb.h artifact/include/mpv/
     # copy everything we can get our hands on
     cp -p "$prefix_dir/bin/"*.dll artifact/tmp/
     shopt -s nullglob
