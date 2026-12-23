@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - ci
+      - 'feature/wasapi-spatial-9-1-6'
       - 'release/**'
     paths-ignore:
       - 'DOCS/**'
@@ -36,7 +37,6 @@ concurrency:
 
 jobs:
   mingw:
-    if: false # Temporarily run only the Windows x64 MSVC validation job.
     runs-on: ubuntu-24.04
     env:
       CCACHE_BASEDIR: ${{ github.workspace }}
@@ -48,8 +48,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: i686
-            wine: wine32
           - arch: x86_64
             wine: wine64
     steps:
