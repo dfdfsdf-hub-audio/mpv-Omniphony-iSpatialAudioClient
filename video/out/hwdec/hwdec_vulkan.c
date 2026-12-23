@@ -36,6 +36,7 @@ struct vulkan_mapper_priv {
     pl_tex tex[4];
 };
 
+#if LIBAVUTIL_VERSION_INT < AV_VERSION_INT(60, 29, 100)
 static void lock_queue(struct AVHWDeviceContext *ctx,
                        uint32_t queue_family, uint32_t index)
 {
@@ -49,6 +50,7 @@ static void unlock_queue(struct AVHWDeviceContext *ctx,
     pl_vulkan vulkan = ctx->user_opaque;
     vulkan->unlock_queue(vulkan, queue_family, index);
 }
+#endif
 
 static int vulkan_init(struct ra_hwdec *hw)
 {
@@ -102,8 +104,10 @@ static int vulkan_init(struct ra_hwdec *hw)
     AVVulkanDeviceContext *device_hwctx = device_ctx->hwctx;
 
     device_ctx->user_opaque = (void *)vk->vulkan;
+#if LIBAVUTIL_VERSION_INT < AV_VERSION_INT(60, 29, 100)
     device_hwctx->lock_queue = lock_queue;
     device_hwctx->unlock_queue = unlock_queue;
+#endif
     device_hwctx->get_proc_addr = vk->vkinst->get_proc_addr;
     device_hwctx->inst = vk->vkinst->instance;
     device_hwctx->phys_dev = vk->vulkan->phys_device;

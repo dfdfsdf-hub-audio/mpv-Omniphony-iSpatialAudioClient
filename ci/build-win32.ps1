@@ -10,26 +10,21 @@ if (-not (Test-Path $subprojects)) {
 # Wrap shaderc to run git-sync-deps and patch unsupported generator expression
 if (-not (Test-Path "$subprojects/shaderc_cmake")) {
     git clone https://github.com/google/shaderc --depth 1 $subprojects/shaderc_cmake
-    Set-Content -Path "$subprojects/shaderc_cmake/p.diff" -Value @'
-diff --git a/third_party/CMakeLists.txt b/third_party/CMakeLists.txt
-index d44f62a..54d4719 100644
---- a/third_party/CMakeLists.txt
-+++ b/third_party/CMakeLists.txt
-@@ -87,7 +87,11 @@ if (NOT TARGET glslang)
-       # Glslang tests are off by default. Turn them on if testing Shaderc.
-       set(GLSLANG_TESTS ON)
-     endif()
--    set(GLSLANG_ENABLE_INSTALL $<NOT:${SKIP_GLSLANG_INSTALL}>)
-+    if (SKIP_GLSLANG_INSTALL)
-+      set(GLSLANG_ENABLE_INSTALL OFF)
-+    else()
-+      set(GLSLANG_ENABLE_INSTALL ON)
-+    endif()
-     add_subdirectory(${SHADERC_GLSLANG_DIR} glslang)
-   endif()
-   if (NOT TARGET glslang)
+    $thirdPartyFile = "$subprojects/shaderc_cmake/third_party/CMakeLists.txt"
+    if (-not (Test-Path $thirdPartyFile)) { throw "shaderc third_party/CMakeLists.txt was not found." }
+    $shadercText = [System.IO.File]::ReadAllText((Resolve-Path $thirdPartyFile))
+    $oldInstallSetting = '    set(GLSLANG_ENABLE_INSTALL $<NOT:${SKIP_GLSLANG_INSTALL}>)'
+    $newInstallSetting = @'
+    if (SKIP_GLSLANG_INSTALL)
+      set(GLSLANG_ENABLE_INSTALL OFF)
+    else()
+      set(GLSLANG_ENABLE_INSTALL ON)
+    endif()
 '@
-    git -C $subprojects/shaderc_cmake apply --ignore-whitespace p.diff
+    $matches = [regex]::Matches($shadercText, [regex]::Escape($oldInstallSetting)).Count
+    if ($matches -ne 1) { throw "Expected exactly one shaderc GLSLANG_ENABLE_INSTALL expression, found $matches. Review the upstream shaderc CMakeLists.txt before changing it." }
+    $shadercText = $shadercText.Replace($oldInstallSetting, $newInstallSetting)
+    [System.IO.File]::WriteAllText((Resolve-Path $thirdPartyFile), $shadercText, [System.Text.UTF8Encoding]::new($false))
 }
 if (-not (Test-Path "$subprojects/shaderc")) {
     New-Item -Path "$subprojects/shaderc" -ItemType Directory | Out-Null
@@ -264,6 +259,41 @@ meson setup build `
     -Drubberband=disabled `
     -Dwayland=disabled `
     -Dx11=disabled
+
+# FFmpeg 8.0's Vulkan backend may reference the portability-subset
+# extension-name macro removed by newer Vulkan-Headers releases.
+# Replace only that identifier after Meson has populated the FFmpeg subproject.
+$ffmpegVulkanSource = Join-Path $subprojects "ffmpeg/libavutil/hwcontext_vulkan.c"
+if (-not (Test-Path $ffmpegVulkanSource)) {
+    throw "FFmpeg Vulkan source was not found: $ffmpegVulkanSource"
+}
+
+$ffmpegVulkanText = [System.IO.File]::ReadAllText((Resolve-Path $ffmpegVulkanSource))
+$oldPortabilityToken = 'VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME'
+$newPortabilityToken = '"VK_KHR_portability_subset"'
+$oldPortabilityCount = [regex]::Matches(
+    $ffmpegVulkanText,
+    [regex]::Escape($oldPortabilityToken)
+).Count
+$newPortabilityCount = [regex]::Matches(
+    $ffmpegVulkanText,
+    [regex]::Escape($newPortabilityToken)
+).Count
+
+if ($oldPortabilityCount -eq 1 -and $newPortabilityCount -eq 0) {
+    $ffmpegVulkanText = $ffmpegVulkanText.Replace($oldPortabilityToken, $newPortabilityToken)
+    [System.IO.File]::WriteAllText(
+        (Resolve-Path $ffmpegVulkanSource),
+        $ffmpegVulkanText,
+        [System.Text.UTF8Encoding]::new($false)
+    )
+    Write-Host "Patched FFmpeg Vulkan portability-subset extension name."
+} elseif ($oldPortabilityCount -eq 0 -and $newPortabilityCount -eq 1) {
+    Write-Host "FFmpeg Vulkan portability-subset extension name is already compatible."
+} else {
+    throw "Unexpected FFmpeg Vulkan source (macro matches: $oldPortabilityCount, string-literal matches: $newPortabilityCount); refusing an unsafe patch."
+}
+
 ninja -C build mpv.exe mpv.com libmpv.a
 cp ./build/subprojects/vulkan-loader/vulkan.dll ./build/vulkan-1.dll
 cp ./etc/mpv-*.bat ./build

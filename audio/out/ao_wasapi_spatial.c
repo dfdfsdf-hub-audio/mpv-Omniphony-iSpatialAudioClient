@@ -28,14 +28,6 @@
 #include <windows.h>
 #include <spatialaudioclient.h>
 
-DEFINE_GUID(IID_ISpatialAudioClient,
-    0xbbf8e066, 0xaaaa, 0x49be, 0x9a, 0x4d,
-    0xfd, 0x2a, 0x85, 0x8e, 0xa2, 0x7f);
-
-DEFINE_GUID(IID_ISpatialAudioObjectRenderStream,
-    0xbab5f473, 0xb423, 0x477b, 0x85, 0xf5,
-    0xb5, 0xa3, 0x32, 0xa0, 0x41, 0x53);
-
 #include "ao.h"
 #include "ao_wasapi.h"
 #include "audio/chmap_sel.h"
@@ -48,9 +40,27 @@ DEFINE_GUID(IID_ISpatialAudioObjectRenderStream,
 #include "osdep/timer.h"
 #include "osdep/windows_utils.h"
 
+/*
+ * The Windows SDK declares these Spatial Audio IIDs as extern constants,
+ * but does not provide their definitions in every SDK/toolchain combination.
+ * Keep the interface identifiers local so the backend does not depend on
+ * optional UUID import-library coverage.
+ */
+static const IID spatial_audio_client_iid = {
+    0xbbf8e066, 0xaaaa, 0x49be,
+    {0x9a, 0x4d, 0xfd, 0x2a, 0x85, 0x8e, 0xa2, 0x7f}
+};
+
+static const IID spatial_audio_object_render_stream_iid = {
+    0xbab5f473, 0xb423, 0x477b,
+    {0x85, 0xf5, 0xb5, 0xa3, 0x32, 0xa0, 0x41, 0x53}
+};
+
 struct spatial_object {
     AudioObjectType type;
     ISpatialAudioObject *object;
+    bool dynamic;
+    float x, y, z;
 };
 
 struct priv {
@@ -80,6 +90,8 @@ struct priv {
 
     AudioObjectType native_mask;
     AudioObjectType static_mask;
+    UINT32 max_dynamic_objects;
+    UINT32 num_dynamic_objects;
     UINT32 max_frames;
 
     struct spatial_object objects[MP_NUM_CHANNELS];
@@ -239,6 +251,20 @@ static AudioObjectType speaker_to_object(int speaker)
     case MP_SPEAKER_ID_BBL: return AudioObjectType_BottomBackLeft;
     case MP_SPEAKER_ID_BBR: return AudioObjectType_BottomBackRight;
     default:                return AudioObjectType_None;
+    }
+}
+
+/* Convert Omniphony normalized coordinates (x right, y front, z up)
+ * to Windows Spatial Audio metres (x right, y up, z behind).
+ * The bundled 9.1.6 layout uses a 1 metre radius. */
+static bool speaker_dynamic_position(int speaker, float *x, float *y, float *z)
+{
+    switch (speaker) {
+    case MP_SPEAKER_ID_WL:  *x = -1.0f; *y = 0.0f; *z = -0.5f; return true;
+    case MP_SPEAKER_ID_WR:  *x =  1.0f; *y = 0.0f; *z = -0.5f; return true;
+    case MP_SPEAKER_ID_TSL: *x = -1.0f; *y = 1.0f; *z =  0.0f; return true;
+    case MP_SPEAKER_ID_TSR: *x =  1.0f; *y = 1.0f; *z =  0.0f; return true;
+    default: return false;
     }
 }
 
@@ -464,9 +490,35 @@ static bool select_channel_layout(struct ao *ao)
 
     for (int speaker = 0; speaker < MP_SPEAKER_ID_COUNT; speaker++) {
         AudioObjectType type = speaker_to_object(speaker);
+        float x, y, z;
+        bool dynamic = speaker_dynamic_position(speaker, &x, &y, &z);
 
-        if (mask_has(p->native_mask, type))
+        if (mask_has(p->native_mask, type) ||
+            (dynamic && p->max_dynamic_objects >= 4))
             mp_chmap_sel_add_speaker(&sel, speaker);
+    }
+
+    // If the endpoint cannot represent all four dynamic channels required by
+    // 9.1.6, preserve the static speakers from the requested layout instead
+    // of allowing the generic fallback to collapse the output to stereo.
+    if (p->max_dynamic_objects < 4) {
+        struct mp_chmap fallback = {0};
+
+        for (int n = 0; n < ao->channels.num; n++) {
+            int speaker = ao->channels.speaker[n];
+            float x, y, z;
+
+            if (speaker_dynamic_position(speaker, &x, &y, &z))
+                continue;
+
+            AudioObjectType type = speaker_to_object(speaker);
+            if (mask_has(p->native_mask, type) &&
+                fallback.num < MP_NUM_CHANNELS)
+                fallback.speaker[fallback.num++] = speaker;
+        }
+
+        if (fallback.num)
+            mp_chmap_sel_add_map(&sel, &fallback);
     }
 
     if (!ao_chmap_sel_adjust(ao, &sel, &ao->channels)) {
@@ -478,23 +530,39 @@ static bool select_channel_layout(struct ao *ao)
 
     p->static_mask = AudioObjectType_None;
     p->num_objects = ao->channels.num;
+    p->num_dynamic_objects = 0;
 
     for (int n = 0; n < p->num_objects; n++) {
-        AudioObjectType type =
-            speaker_to_object(ao->channels.speaker[n]);
+        int speaker = ao->channels.speaker[n];
+        AudioObjectType type = speaker_to_object(speaker);
+        float x = 0, y = 0, z = 0;
+        bool dynamic = speaker_dynamic_position(speaker, &x, &y, &z);
 
-        if (!mask_has(p->native_mask, type)) {
-            MP_ERR(ao,
-                   "The spatial renderer doesn't expose speaker %d.\n",
-                   ao->channels.speaker[n]);
-            return false;
+        if (dynamic) {
+            if (p->max_dynamic_objects < 4) {
+                MP_ERR(ao, "9.1.6 needs four dynamic objects; endpoint maximum is %u.\n",
+                       p->max_dynamic_objects);
+                return false;
+            }
+            p->objects[n].type = AudioObjectType_Dynamic;
+            p->objects[n].dynamic = true;
+            p->num_dynamic_objects++;
+            p->objects[n].x = x;
+            p->objects[n].y = y;
+            p->objects[n].z = z;
+        } else {
+            if (!mask_has(p->native_mask, type)) {
+                MP_ERR(ao,
+                       "The spatial renderer doesn't expose speaker %d.\n",
+                       speaker);
+                return false;
+            }
+            p->objects[n].type = type;
+            p->objects[n].dynamic = false;
+            p->static_mask = (AudioObjectType)(
+                (UINT32)p->static_mask | (UINT32)type
+            );
         }
-
-        p->objects[n].type = type;
-
-        p->static_mask = (AudioObjectType)(
-            (UINT32)p->static_mask | (UINT32)type
-        );
     }
 
     return true;
@@ -516,7 +584,7 @@ static bool activate_spatial(struct ao *ao)
 
     HRESULT hr = IMMDevice_Activate(
         p->device,
-        &IID_ISpatialAudioClient,
+        &spatial_audio_client_iid,
         CLSCTX_INPROC_SERVER,
         NULL,
         (void **)&p->client
@@ -538,6 +606,14 @@ static bool activate_spatial(struct ao *ao)
     if (FAILED(hr)) {
         MP_ERR(ao,
                "Querying static spatial audio objects failed: %s\n",
+               mp_HRESULT_to_str(hr));
+        return false;
+    }
+
+    hr = ISpatialAudioClient_GetMaxDynamicObjectCount(
+        p->client, &p->max_dynamic_objects);
+    if (FAILED(hr)) {
+        MP_ERR(ao, "Querying maximum dynamic objects failed: %s\n",
                mp_HRESULT_to_str(hr));
         return false;
     }
@@ -570,8 +646,8 @@ static bool activate_spatial(struct ao *ao)
     SpatialAudioObjectRenderStreamActivationParams params = {
         .ObjectFormat = p->object_format,
         .StaticObjectTypeMask = p->static_mask,
-        .MinDynamicObjectCount = 0,
-        .MaxDynamicObjectCount = 0,
+        .MinDynamicObjectCount = p->num_dynamic_objects,
+        .MaxDynamicObjectCount = p->num_dynamic_objects,
         .Category = AudioCategory_Movie,
         .EventHandle = p->render_event,
         .NotifyObject = NULL,
@@ -585,7 +661,7 @@ static bool activate_spatial(struct ao *ao)
     hr = ISpatialAudioClient_ActivateSpatialAudioStream(
         p->client,
         &activation,
-        &IID_ISpatialAudioObjectRenderStream,
+        &spatial_audio_object_render_stream_iid,
         (void **)&p->stream
     );
 
@@ -641,10 +717,11 @@ static bool activate_spatial(struct ao *ao)
 
     MP_INFO(ao,
             "Using Windows Spatial Audio: %s at %d Hz "
-            "(%d static objects).\n",
+            "(%d channel objects; endpoint dynamic maximum %u).\n",
             mp_chmap_to_str(&ao->channels),
             ao->samplerate,
-            p->num_objects);
+            p->num_objects,
+            p->max_dynamic_objects);
 
     return true;
 }
@@ -918,8 +995,6 @@ static bool feed_spatial(struct ao *ao)
         return false;
     }
 
-    (void)available_dynamic;
-
     p->last_frames = frames;
 
     if (frames > 0 && frames <= p->max_frames) {
@@ -939,6 +1014,12 @@ static bool feed_spatial(struct ao *ao)
 
     for (int n = 0; valid && n < p->num_objects; n++) {
         if (!p->objects[n].object) {
+            if (p->objects[n].dynamic && available_dynamic == 0) {
+                MP_ERR(ao, "No dynamic object slot is available for channel %d.\n", n);
+                valid = false;
+                break;
+            }
+
             hr =
                 ISpatialAudioObjectRenderStream_ActivateSpatialAudioObject(
                     p->stream,
@@ -946,14 +1027,24 @@ static bool feed_spatial(struct ao *ao)
                     &p->objects[n].object
                 );
 
-            if (FAILED(hr) ||
-                !p->objects[n].object)
-            {
+            if (FAILED(hr) || !p->objects[n].object) {
                 MP_ERR(ao,
                        "Activating spatial object %d failed: %s\n",
-                       n,
-                       mp_HRESULT_to_str(hr));
+                       n, mp_HRESULT_to_str(hr));
+                valid = false;
+                break;
+            }
+            if (p->objects[n].dynamic)
+                available_dynamic--;
+        }
 
+        if (p->objects[n].dynamic) {
+            hr = ISpatialAudioObject_SetPosition(
+                p->objects[n].object,
+                p->objects[n].x, p->objects[n].y, p->objects[n].z);
+            if (FAILED(hr)) {
+                MP_ERR(ao, "Setting dynamic object position %d failed: %s\n",
+                       n, mp_HRESULT_to_str(hr));
                 valid = false;
                 break;
             }

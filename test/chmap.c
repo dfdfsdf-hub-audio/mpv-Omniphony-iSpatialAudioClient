@@ -57,8 +57,13 @@ static bool layout_matches(const AVChannelLayout *av_layout,
     }
     case AV_CHANNEL_ORDER_NATIVE:
         return av_layout->u.mask == mp_chmap_to_lavc(mp_layout);
+    case AV_CHANNEL_ORDER_CUSTOM:
+    {
+        struct mp_chmap converted = {0};
+        return mp_chmap_from_av_layout(&converted, av_layout) &&
+               mp_chmap_equals(&converted, mp_layout);
+    }
     default:
-        // TODO: handle custom layouts
         return false;
     }
 
@@ -216,9 +221,53 @@ int main(void)
     mp_chmap_to_av_layout(&av_layout_7144, &layout_7144);
     assert_true(av_channel_layout_check(&av_layout_7144));
     assert_int_equal(av_layout_7144.nb_channels, 16);
-    assert_int_equal(av_layout_7144.order, AV_CHANNEL_ORDER_NATIVE);
-    assert_true(av_layout_7144.u.mask == mp_chmap_to_lavc(&layout_7144));
+    // FFmpeg 6.1 has no dedicated AVChannel IDs for BBL/BBR. Preserve
+    // their identities as named AV_CHAN_UNKNOWN entries in a custom layout.
+    assert_int_equal(av_layout_7144.order, AV_CHANNEL_ORDER_CUSTOM);
+    assert_int_equal(av_layout_7144.u.map[12].id, AV_CHAN_BOTTOM_FRONT_LEFT);
+    assert_int_equal(av_layout_7144.u.map[13].id, AV_CHAN_BOTTOM_FRONT_RIGHT);
+    assert_int_equal(av_layout_7144.u.map[14].id, AV_CHAN_UNKNOWN);
+    assert_int_equal(av_layout_7144.u.map[15].id, AV_CHAN_UNKNOWN);
+    assert_string_equal(av_layout_7144.u.map[14].name, "BBL");
+    assert_string_equal(av_layout_7144.u.map[15].name, "BBR");
+    struct mp_chmap roundtrip_7144 = {0};
+    assert_true(mp_chmap_from_av_layout(&roundtrip_7144, &av_layout_7144));
+    assert_true(mp_chmap_equals(&roundtrip_7144, &layout_7144));
     av_channel_layout_uninit(&av_layout_7144);
+
+    struct mp_chmap layout_916 = {0};
+    assert_true(mp_chmap_from_str(&layout_916, bstr0("9.1.6")));
+    assert_int_equal(layout_916.num, 16);
+    const uint8_t expected_916[] = {
+        MP_SPEAKER_ID_FL, MP_SPEAKER_ID_FR, MP_SPEAKER_ID_FC,
+        MP_SPEAKER_ID_LFE, MP_SPEAKER_ID_WL, MP_SPEAKER_ID_WR,
+        MP_SPEAKER_ID_SL, MP_SPEAKER_ID_SR, MP_SPEAKER_ID_BL,
+        MP_SPEAKER_ID_BR, MP_SPEAKER_ID_TFL, MP_SPEAKER_ID_TFR,
+        MP_SPEAKER_ID_TSL, MP_SPEAKER_ID_TSR,
+        MP_SPEAKER_ID_TBL, MP_SPEAKER_ID_TBR,
+    };
+    const enum AVChannel expected_av_916[] = {
+        AV_CHAN_FRONT_LEFT, AV_CHAN_FRONT_RIGHT, AV_CHAN_FRONT_CENTER,
+        AV_CHAN_LOW_FREQUENCY, AV_CHAN_WIDE_LEFT, AV_CHAN_WIDE_RIGHT,
+        AV_CHAN_SIDE_LEFT, AV_CHAN_SIDE_RIGHT, AV_CHAN_BACK_LEFT,
+        AV_CHAN_BACK_RIGHT, AV_CHAN_TOP_FRONT_LEFT, AV_CHAN_TOP_FRONT_RIGHT,
+        AV_CHAN_TOP_SIDE_LEFT, AV_CHAN_TOP_SIDE_RIGHT,
+        AV_CHAN_TOP_BACK_LEFT, AV_CHAN_TOP_BACK_RIGHT,
+    };
+    for (int n = 0; n < 16; n++)
+        assert_int_equal(layout_916.speaker[n], expected_916[n]);
+
+    AVChannelLayout av_layout_916 = {0};
+    struct mp_chmap roundtrip_916 = {0};
+    mp_chmap_to_av_layout(&av_layout_916, &layout_916);
+    assert_true(av_channel_layout_check(&av_layout_916));
+    assert_int_equal(av_layout_916.order, AV_CHANNEL_ORDER_CUSTOM);
+    assert_int_equal(av_layout_916.nb_channels, 16);
+    for (int n = 0; n < 16; n++)
+        assert_int_equal(av_layout_916.u.map[n].id, expected_av_916[n]);
+    assert_true(mp_chmap_from_av_layout(&roundtrip_916, &av_layout_916));
+    assert_true(mp_chmap_equals(&roundtrip_916, &layout_916));
+    av_channel_layout_uninit(&av_layout_916);
 
     test_av_channel_layout_to_mp_chmap();
     test_mp_chmap_to_av_channel_layout();

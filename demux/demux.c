@@ -2855,6 +2855,7 @@ static const char *d_level(enum demux_check level)
     case DEMUX_CHECK_NORMAL: return "normal";
     }
     MP_ASSERT_UNREACHABLE();
+    return "unknown";
 }
 
 static int decode_float(char *str, float *out)

@@ -115,7 +115,7 @@ function build_if_missing {
 
 _iconv () {
     local ver=1.18
-    gettar "https://ftpmirror.gnu.org/gnu/libiconv/libiconv-${ver}.tar.gz"
+    gettar "https://ftp.gnu.org/gnu/libiconv/libiconv-${ver}.tar.gz"
     builddir libiconv-${ver}
     ../configure --host=$TARGET $commonflags
     makeplusinstall
@@ -165,7 +165,7 @@ _ffmpeg () {
         --disable-{doc,programs}
         --enable-muxer=spdif --enable-encoder=mjpeg,png --enable-libdav1d
     )
-    pkg-config vulkan && args+=(--enable-vulkan --enable-libshaderc)
+    pkg-config vulkan && args+=(--enable-vulkan)
     ../configure "${args[@]}"
     makeplusinstall
     popd
@@ -308,6 +308,7 @@ build=mingw_build
 rm -rf $build
 
 meson setup $build --cross-file "$prefix_dir/crossfile" $common_args \
+  -Ddefault_library=static \
   --buildtype debugoptimized \
   --force-fallback-for=mujs \
   -Dmujs:werror=false \
@@ -320,6 +321,16 @@ if [ "$2" = pack ]; then
     mkdir -p artifact/tmp
     echo "Copying:"
     cp -pv $build/mpv.com $build/mpv.exe etc/mpv-*.bat artifact/
+    # Ship the static libmpv archive and public headers for MinGW consumers.
+    test -f "$build/libmpv.a" || {
+        echo "Error: expected static libmpv archive not found: $build/libmpv.a"
+        find "$build" -maxdepth 2 -type f \( -name 'libmpv*' -o -name 'mpv*.a' \) -print
+        exit 1
+    }
+    mkdir -p artifact/include/mpv
+    cp -pv "$build/libmpv.a" artifact/
+    cp -pv include/mpv/client.h include/mpv/render.h \
+        include/mpv/render_gl.h include/mpv/stream_cb.h artifact/include/mpv/
     # copy everything we can get our hands on
     cp -p "$prefix_dir/bin/"*.dll artifact/tmp/
     shopt -s nullglob

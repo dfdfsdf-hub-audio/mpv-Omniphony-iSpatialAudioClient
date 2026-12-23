@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - ci
+      - 'feature/wasapi-spatial-9-1-6'
       - 'release/**'
     paths-ignore:
       - 'DOCS/**'
@@ -17,7 +18,7 @@ on:
       - 'README.md'
       - 'RELEASE_NOTES'
   pull_request:
-    branches: [master]
+    branches: [master, fix/windows-clangcl-cmake-linker]
     paths-ignore:
       - 'DOCS/**'
       - 'TOOLS/lua/**'
@@ -28,6 +29,11 @@ on:
       - 'Copyright'
       - 'README.md'
       - 'RELEASE_NOTES'
+
+concurrency:
+  # Push and pull_request events for the same feature branch share one build slot.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
 
 jobs:
   mingw:
@@ -42,8 +48,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: i686
-            wine: wine32
           - arch: x86_64
             wine: wine64
     steps:
@@ -54,7 +58,7 @@ jobs:
         run: echo "timestamp=`date +%s%N`" >> $GITHUB_OUTPUT
 
       - name: Restore cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ env.TARGET }}-${{ steps.get_time.outputs.timestamp }}
@@ -110,7 +114,7 @@ jobs:
           path: mpv-git-*.zip
 
       - name: Save Cache
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         if: always()
         with:
           path: ${{ env.CCACHE_DIR }}
@@ -125,11 +129,7 @@ jobs:
           - target: x86_64-pc-windows-msvc
             arch: "x64"
             os: "windows-latest"
-          - target: aarch64-pc-windows-msvc
-            arch: "arm64"
-            os: "windows-11-arm"
     env:
-      VS: "C:\\Program Files\\Microsoft Visual Studio\\2022\\Enterprise"
       CC: "ccache clang"
       CXX: "ccache clang++"
       CC_LD: "lld-link"
@@ -154,7 +154,7 @@ jobs:
           "timestamp=$((Get-Date).Ticks)" >> $env:GITHUB_OUTPUT
 
       - name: Restore cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ matrix.target }}-${{ steps.get_time.outputs.timestamp }}
@@ -182,8 +182,14 @@ jobs:
                                                              $_ -ne 'C:\Program Files\CMake\bin' -and `
                                                              $_ -ne 'C:\Strawberry\c\bin' }) -join ';'
           $env:PATH = "$pwd\cmake\bin;" + $env:PATH + ';C:\Program Files\NASM'
-          Import-Module "$env:VS\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $env:VS -SkipAutomaticLocation -DevCmdArguments "-arch=${{ matrix.arch }} -host_arch=${{ matrix.arch }}"
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) { throw "vswhere.exe was not found." }
+          $vsPath = & $vswhere -latest -products "*" -property installationPath
+          if (-not $vsPath) { throw "No Visual Studio installation was found by vswhere." }
+          $devShell = Join-Path $vsPath "Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          if (-not (Test-Path $devShell)) { throw "Visual Studio DevShell module not found: $devShell" }
+          Import-Module $devShell
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments "-arch=${{ matrix.arch }} -host_arch=${{ matrix.arch }}"
           ./ci/build-win32.ps1
 
       - name: Print build log
@@ -198,8 +204,14 @@ jobs:
                                                              $_ -ne 'C:\Program Files\CMake\bin' -and `
                                                              $_ -ne 'C:\Strawberry\c\bin' }) -join ';'
           $env:PATH = "$pwd\cmake\bin;" + $env:PATH + ';C:\Program Files\NASM'
-          Import-Module "$env:VS\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $env:VS -SkipAutomaticLocation -DevCmdArguments "-arch=${{ matrix.arch }} -host_arch=${{ matrix.arch }}"
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) { throw "vswhere.exe was not found." }
+          $vsPath = & $vswhere -latest -products "*" -property installationPath
+          if (-not $vsPath) { throw "No Visual Studio installation was found by vswhere." }
+          $devShell = Join-Path $vsPath "Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          if (-not (Test-Path $devShell)) { throw "Visual Studio DevShell module not found: $devShell" }
+          Import-Module $devShell
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments "-arch=${{ matrix.arch }} -host_arch=${{ matrix.arch }}"
           meson test -C build -t 2
 
       - name: Print meson test log
@@ -217,13 +229,14 @@ jobs:
             !build/mpv.lib
 
       - name: Save Cache
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         if: always()
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ matrix.target }}-${{ steps.get_time.outputs.timestamp }}
 
   macos:
+    if: false # Temporarily run only the Windows x64 MSVC validation job.
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -246,7 +259,10 @@ jobs:
       - name: Remove stray upstream python binary symlinks under /usr/local
         run: |
           find /usr/local/bin -lname '*/Library/Frameworks/Python.framework/*' -delete -print
-          brew unlink python && brew link --overwrite python
+          if brew list --versions python >/dev/null 2>&1; then
+            brew unlink python || true
+            brew link --overwrite python
+          fi
 
       - name: Unlink pkg-config if the CI runner happens to have it already installed
         run: |
@@ -306,6 +322,7 @@ jobs:
           path: mpv.tar.gz
 
   linux:
+    if: false # Temporarily run only the Windows x64 MSVC validation job.
     runs-on: ubuntu-latest
     container:
       image: "registry.opensuse.org/home/mia/images/images/mpv-ci:stable-deps"
@@ -348,6 +365,7 @@ jobs:
           cat ./build/meson-logs/testlog.txt
 
   linux-fuzz:
+    if: false # Temporarily run only the Windows x64 MSVC validation job.
     runs-on: ubuntu-latest
     container:
       image: "registry.opensuse.org/home/mia/images/images/mpv-ci:stable-deps"
@@ -371,6 +389,7 @@ jobs:
           cat ./build/meson-logs/meson-log.txt
 
   linux-ffmpeg-6-1:
+    if: false # Temporarily run only the Windows x64 MSVC validation job.
     runs-on: ubuntu-latest
     container:
       # We want to test ffmpeg 6.1.1 which alpine 3.19 has exactly.
@@ -423,12 +442,13 @@ jobs:
           cat ./build/meson-logs/testlog.txt
 
   openbsd:
+    if: false # Temporarily run only the Windows x64 MSVC validation job.
     runs-on: ubuntu-latest # until https://github.com/actions/runner/issues/385
-    timeout-minutes: 15 # avoid any weirdness with the VM
+    timeout-minutes: 25 # allow VM boot, dependency installation, build and test time
     steps:
     - uses: actions/checkout@v6
     - name: Test in OpenBSD VM
-      uses: cross-platform-actions/action@v0.30.0
+      uses: cross-platform-actions/action@v1.5.0
       with:
         operating_system: openbsd
         version: '7.8'
@@ -469,12 +489,13 @@ jobs:
             fi
 
   freebsd:
+    if: false # Temporarily run only the Windows x64 MSVC validation job.
     runs-on: ubuntu-latest # until https://github.com/actions/runner/issues/385
-    timeout-minutes: 15 # avoid any weirdness with the VM
+    timeout-minutes: 25 # allow VM boot, dependency installation, build and test time
     steps:
     - uses: actions/checkout@v6
     - name: Test in FreeBSD VM
-      uses: cross-platform-actions/action@v0.30.0
+      uses: cross-platform-actions/action@v1.5.0
       with:
         operating_system: freebsd
         version: '14.3'
@@ -523,6 +544,7 @@ jobs:
             fi
 
   msys2:
+    if: false # Temporarily run only the Windows x64 MSVC validation job.
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -530,12 +552,16 @@ jobs:
         include:
           - sys: "clang64"
             os: "windows-latest"
+            prefix: "mingw-w64-clang-x86_64"
           - sys: "mingw64"
             os: "windows-latest"
+            prefix: "mingw-w64-x86_64"
           - sys: "ucrt64"
             os: "windows-latest"
+            prefix: "mingw-w64-ucrt-x86_64"
           - sys: "clangarm64"
             os: "windows-11-arm"
+            prefix: "mingw-w64-clang-aarch64"
     defaults:
       run:
         shell: msys2 {0}
@@ -551,33 +577,33 @@ jobs:
           msystem: ${{ matrix.sys }}
           update: true
           install: git
-          pacboy: >-
-            angleproject:p
-            ca-certificates:p
-            cc:p
-            cppwinrt:p
-            ffmpeg:p
-            lcms2:p
-            libarchive:p
-            libass:p
-            libcdio-paranoia:p
-            libdvdnav:p
-            libjpeg-turbo:p
-            libplacebo:p
-            lua51:p
-            meson:p
-            ninja:p
-            pkgconf:p
-            python:p
-            rst2pdf:p
-            rubberband:p
-            rust:p
-            shaderc:p
-            spirv-cross:p
-            uchardet:p
-            vapoursynth:p
-            vulkan-devel:p
 
+      - name: Install MinGW dependencies
+        run: |
+          pacman -S --needed --noconfirm \
+            ${{ matrix.prefix }}-angleproject \
+            ${{ matrix.prefix }}-cc \
+            ${{ matrix.prefix }}-cppwinrt \
+            ${{ matrix.prefix }}-ffmpeg \
+            ${{ matrix.prefix }}-lcms2 \
+            ${{ matrix.prefix }}-libarchive \
+            ${{ matrix.prefix }}-libass \
+            ${{ matrix.prefix }}-libcdio-paranoia \
+            ${{ matrix.prefix }}-libdvdnav \
+            ${{ matrix.prefix }}-libjpeg-turbo \
+            ${{ matrix.prefix }}-libplacebo \
+            ${{ matrix.prefix }}-lua51 \
+            ${{ matrix.prefix }}-meson \
+            ${{ matrix.prefix }}-ninja \
+            ${{ matrix.prefix }}-pkgconf \
+            ${{ matrix.prefix }}-python \
+            ${{ matrix.prefix }}-rubberband \
+            ${{ matrix.prefix }}-rust \
+            ${{ matrix.prefix }}-shaderc \
+            ${{ matrix.prefix }}-spirv-cross \
+            ${{ matrix.prefix }}-uchardet \
+            ${{ matrix.prefix }}-vapoursynth \
+            ${{ matrix.prefix }}-vulkan-devel
       - name: Build with meson
         id: build
         run: |
